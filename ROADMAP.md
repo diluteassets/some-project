@@ -44,11 +44,11 @@ with the in-sample / out-of-sample boundary fixed before any signal work exists.
         labelled as such; realistic WSE trading costs are well above 10bps
         (see Phase 3); returns are PLN against USD factor benchmarks (see
         Phase 5). All workable, but all three must be carried honestly.
-- [ ] Pull the MAXIMUM available daily OHLCV history for the chosen universe —
+- [x] Pull the MAXIMUM available daily OHLCV history for the chosen universe —
       not a round 10 years. Statistical power is the binding constraint on this
       whole project (see Phase 5); with monthly rebalancing, every extra year is
       12 more observations, and there is no other way to get them
-- [ ] Pull with `auto_adjust=True` (or the Stooq equivalent) so Open, High, Low,
+- [x] Pull with `auto_adjust=True` (or the Stooq equivalent) so Open, High, Low,
       and Close are ALL adjusted consistently — never adjusted close alongside
       raw open. Add an automated check that fails loudly if a raw and adjusted
       field are ever mixed
@@ -58,7 +58,7 @@ with the in-sample / out-of-sample boundary fixed before any signal work exists.
       Choosing it requires no tuning — it's just a date — and fixing it this
       early is what makes "the out-of-sample period was never looked at" true
       rather than aspirational
-- [ ] Cache raw pulls to `data/raw/` so re-runs don't re-hit the API
+- [x] Cache raw pulls to `data/raw/` so re-runs don't re-hit the API
 - [x] Write a data-quality check: no missing trading days beyond known holidays,
       no zero/negative prices, splits/dividends handled, adjusted-field
       consistency confirmed
@@ -66,17 +66,20 @@ with the in-sample / out-of-sample boundary fixed before any signal work exists.
       universe (the 9 original SPDRs: effectively clean; today's WIG20 list:
       biased, say so)
 
-*Status note (2026-07-11): universe = the original 9 SPDRs (user-confirmed). Split
-frozen in `src/data.py`: in-sample ends 2017-12-31, OOS starts 2018-01-01 (~31% of
-history — OOS includes the 2020 COVID crash-and-rebound, relevant to Phase 4's
-regime check). All Phase 1 code is built and unit-tested on synthetic data
-(10 tests passing), including the mixed raw/adjusted-field detector. The two
-unchecked boxes (the actual pull + populated cache) are BLOCKED by this remote
-environment's network egress policy: query1/query2/fc.yahoo.com and stooq.com all
-get policy 403s from the proxy. Once Yahoo Finance hosts are allowed (or the repo
-is run locally), a single top-to-bottom run of `notebooks/01_data.ipynb` performs
-the pull, populates `data/raw/`, and asserts a clean quality report — that run is
-the remaining definition-of-done for this phase.*
+*Phase 1 DONE (2026-07-11): universe = the original 9 SPDRs (user-confirmed).
+Panel: 1998-12-22 .. 2026-07-10, 6,928 trading days × 9 tickers, no gaps. Split
+frozen in `src/data.py`: in-sample ends 2017-12-31 (4,787 days), OOS starts
+2018-01-01 (2,141 days, ~31% of history — includes the 2020 COVID
+crash-and-rebound, relevant to Phase 4's regime check). Quality report fully
+clean, including the adjusted-vs-raw check (early XLK adjusted/raw = 0.74, i.e.
+adjustment confirmed applied to all OHLC fields) and the NYSE calendar budget
+(2001's 13 missing weekdays = 9 holidays + the 4-day 9/11 closure). Judgment
+calls: (1) yfinance's default TLS impersonation ("chrome", with ECH) is reset by
+TLS-inspecting proxies such as this remote environment's — `_download()` falls
+back to chrome110/safari profiles; harmless noise on the first attempt, data
+identical. (2) `data/raw/` is gitignored, so a fresh clone re-pulls from Yahoo on
+first notebook run; numbers could differ slightly if Yahoo restates adjustments —
+acceptable for v1, noted for the Phase 6 reproducibility statement.*
 
 **Definition of done:** `notebooks/01_data.ipynb` runs top to bottom and produces a
 clean price panel plus a printed data-quality report (date range, row counts, gaps
