@@ -82,19 +82,44 @@ def _cache_path(ticker: str) -> Path:
     return RAW_DIR / f"{ticker}.csv"
 
 
+# yfinance's default session impersonates the newest Chrome, whose TLS hello
+# uses ECH (encrypted SNI). TLS-inspecting egress proxies (e.g. in remote agent
+# or CI sandboxes) must see the SNI and reset those connections, so on failure
+# we fall back to older profiles that don't send ECH. Yahoo rate-limits
+# non-impersonated clients, so plain requests is not an option.
+_IMPERSONATE_PROFILES = ("chrome", "chrome110", "safari")
+_working_profile: str | None = None  # remembered after the first success
+
+
+def _download(ticker: str, **kwargs) -> pd.DataFrame:
+    """yf.download with TLS-impersonation fallback; raises if all profiles fail."""
+    global _working_profile
+    import yfinance as yf
+    from curl_cffi import requests as curl_requests
+
+    profiles = list(_IMPERSONATE_PROFILES)
+    if _working_profile in profiles:
+        profiles.remove(_working_profile)
+        profiles.insert(0, _working_profile)
+    for profile in profiles:
+        session = curl_requests.Session(impersonate=profile)
+        try:
+            df = yf.download(ticker, interval="1d", progress=False, session=session, **kwargs)
+        except Exception:
+            continue
+        if df is not None and not df.empty:
+            _working_profile = profile
+            return df
+    raise RuntimeError(f"yfinance returned no data for {ticker} (all TLS profiles tried)")
+
+
 def _fetch_one(ticker: str) -> pd.DataFrame:
     """Pull the maximum available daily history for one ticker, fully adjusted."""
-    import yfinance as yf
-
-    df = yf.download(
+    df = _download(
         ticker,
         period="max",
-        interval="1d",
         auto_adjust=True,  # ALL OHLC fields adjusted consistently — non-negotiable
-        progress=False,
     )
-    if df is None or df.empty:
-        raise RuntimeError(f"yfinance returned no data for {ticker}")
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
     if "Adj Close" in df.columns:
@@ -241,15 +266,11 @@ def check_adjustment_applied(
     injected, so this check needs the network; tests inject raw_close.
     """
     if raw_close is None:
-        import yfinance as yf
-
-        raw = yf.download(
+        raw = _download(
             ticker,
             start=HISTORY_START,
             end="1999-06-30",
-            interval="1d",
             auto_adjust=False,
-            progress=False,
         )
         if isinstance(raw.columns, pd.MultiIndex):
             raw.columns = raw.columns.get_level_values(0)
