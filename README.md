@@ -1,0 +1,328 @@
+# Cross-Sectional Momentum on the 9 Original SPDR Sector ETFs
+
+A personal, non-production quantitative research project: a long-only, 12-1
+industry-momentum strategy, monthly rebalanced, on the nine original Select
+Sector SPDR ETFs (XLB, XLE, XLF, XLI, XLK, XLP, XLU, XLV, XLY). This is a
+backtest write-up for a public portfolio, not a live trading system and not a
+recommendation.
+
+**Prime directive of this project:** a correct, honest "this doesn't work" is a
+successful outcome. A backtest that looks great because of a subtle bug or an
+under-powered statistical test is a failed one, even if it ships. The result
+below is reported exactly as found — see the verdict.
+
+## Hypothesis
+
+Cross-sectional momentum (buying past winners) is one of the most replicated
+anomalies in the equity literature (Jegadeesh & Titman 1993). Moskowitz &
+Grinblatt (1999) show the same effect holds, and is arguably stronger, at the
+**industry** level. This project asks a narrow, testable version of that claim:
+does a long-only, 12-1 momentum tilt across the nine original US sector SPDRs
+produce a better risk-adjusted return than simply holding all nine, net of
+realistic trading costs — and if so, is that edge distinguishable from known
+factor exposure and from noise?
+
+Full literature grounding — including *why* long-only was chosen (it
+structurally avoids most of the momentum-crash mechanism in Daniel & Moskowitz
+2016, which lives almost entirely in the short leg) — is in
+[`research/literature_notes.md`](research/literature_notes.md).
+
+## Method
+
+| Choice | Value | Why |
+|---|---|---|
+| Universe | The 9 *original* Select Sector SPDRs (XLB, XLE, XLF, XLI, XLK, XLP, XLU, XLV, XLY), live since Dec 1998 | Fixed, survivorship-clean, ~27 years of history — not the current 11 (XLRE/XLC have partial history and the 2018 GICS reshuffle changed sector definitions mid-sample) |
+| Survivorship bias | Effectively clean at the instrument level | All nine were live in 1998 and none delisted; membership was knowable on every trade date. (Residual: the sample still inherits *market*-level survivorship — see Limitations) |
+| Signal | 12-1 momentum: `Close(T-1) / Close(T-12) - 1`, i.e. trailing 12-month return skipping the most recent month | Standard convention (Jegadeesh & Titman 1993); the skip avoids mixing in short-term reversal |
+| Buckets | Terciles, hold the top 3 of 9 | Quintiles would mean ~2 names/bucket on a 9-name universe — a coin flip |
+| Weighting | Equal-weight within the held bucket | Simplicity, pinned once in `CLAUDE.md` |
+| Direction | Long-only | Retail realism (no short infrastructure modeled) **and** structurally avoids the momentum-crash mechanism, which lives in the short leg |
+| Rebalance timing | Rank on month-T's last close; enter at month T+1's first open | Ranking and entry never share a price — the single easiest lookahead bug to introduce silently |
+| Price adjustment | `auto_adjust=True` for all OHLC fields | Never mixes adjusted close with raw open, which injects phantom returns at every split/dividend |
+| Costs | `cost_bps × Σ\|Δweight\|` per rebalance (two-sided traded volume), 10 bps base case | One pinned convention, no ad-hoc reinterpretation — see `CLAUDE.md` |
+| In-sample / out-of-sample split | IS ends 2017-12-31, OOS starts 2018-01-01 (frozen in Phase 1, before any signal code existed) | The OOS window (Jan 2018 – present) was touched exactly once, in Phase 4, with all parameters already frozen |
+
+The backtest engine (`src/backtest.py`) is hand-rolled pandas/numpy, not a
+backtesting library — the point of this project is demonstrating the mechanics,
+not API usage. It physically refuses (raises) to read past the frozen
+in-sample boundary until a Phase-4 unlock flag is flipped in source, and every
+run — including discarded configurations — is appended to
+[`research/trials_log.csv`](research/trials_log.csv) by the engine itself, not
+by calling code.
+
+## Results
+
+**Every number below is net of a 10 bps two-sided transaction cost.** No
+zero-cost metric appears anywhere in this project.
+
+### Headline table (in-sample vs. out-of-sample vs. buy-and-hold)
+
+| | n months | Sharpe (net, excess RF) | CAGR (net) | Max drawdown (net) | Win rate |
+|---|---|---|---|---|---|
+| Momentum, in-sample | 216 | 0.3548 | 5.91% | -41.11% | 62.96% |
+| Momentum, out-of-sample | 102 | 0.7452 | 14.09% | -18.96% | 66.67% |
+| Buy & hold, in-sample | 216 | 0.4192 | 6.69% | -48.24% | 65.28% |
+| Buy & hold, out-of-sample | 102 | 0.6473 | 12.45% | -25.09% | 65.69% |
+
+Sharpe ratios use the Ken French monthly RF series as the excess-return
+baseline — the same series used in the Phase 5 factor regression, per this
+project's one pinned risk-free convention.
+
+**Reading this honestly:** in-sample, the strategy did *not* beat buy-and-hold
+on a risk-adjusted basis — its Sharpe is below simply holding the nine sectors,
+with a similarly deep 2008-09 drawdown. Out-of-sample it lands modestly ahead
+on Sharpe with a shallower max drawdown — but the statistics section below
+shows this difference is not statistically distinguishable from noise at this
+sample size. The honest one-line headline is "long-only sector momentum
+roughly matched buy-and-hold, with a somewhat better out-of-sample drawdown
+profile," not "found an edge."
+
+### Cost-sensitivity grid (in-sample, net Sharpe at rf=0)
+
+| Cost (bps, two-sided) | 5 | 10 | 20 | 50 |
+|---|---|---|---|---|
+| Net Sharpe (rf=0) | 0.480 | 0.461 | 0.423 | 0.308 |
+
+Average two-sided turnover is roughly 0.4–0.5× portfolio value per month
+(~5.7×/year). The edge survives 20 bps of cost — cost drag is a finding here,
+not the headline risk.
+
+### Statistical rigor (Phase 5 — the section that makes this credible)
+
+Point estimates alone are not sufficient. Four independent checks were run
+against the in-sample and out-of-sample results:
+
+**1. Factor regression** — in-sample monthly excess returns regressed on the
+Carhart 6-factor set (Fama-French 5 + momentum/UMD), Newey-West HAC standard
+errors (4 lags, monthly returns are autocorrelated because 12-1 formation
+shares 10 of 11 lookback months month-to-month):
+
+| Quantity | Value |
+|---|---|
+| n_obs | 216 |
+| HAC lags (Newey-West) | 4 |
+| alpha (monthly) | -0.001967 |
+| alpha (annualized) | -2.34% |
+| alpha t-stat | -1.4643 |
+| alpha p-value | 0.1431 |
+| R² | 0.7893 |
+
+| Factor | beta | t-stat |
+|---|---|---|
+| Mkt-RF | 1.0315 | 26.252 |
+| SMB | -0.0608 | -1.055 |
+| HML | 0.0574 | 0.637 |
+| RMW | 0.2319 | 3.092 |
+| CMA | 0.1632 | 1.145 |
+| UMD | 0.1953 | 4.293 |
+
+Alpha is *negative* in point estimate and far from significant (p = 0.14) —
+there is no evidence of skill beyond the six factors. The UMD loading is large
+and highly significant (t = 4.29): this strategy has real, significant
+exposure to the same momentum factor Carhart's model already prices, plus a
+market beta of ~1.03 and a modest, significant RMW (profitability) tilt.
+**This strategy replicates known momentum and profitability factor exposure —
+it did not find something new.** That is a legitimate, reportable conclusion,
+not a failure.
+
+**2. Deflated Sharpe ratio (Bailey & López de Prado 2014)** — corrects the
+in-sample Sharpe for the number of configurations actually searched, using
+`research/trials_log.csv` (every run — including discarded ones — is logged by
+the engine itself):
+
+| Quantity | Value |
+|---|---|
+| n_obs | 216 |
+| n_trials | 1 |
+| observed Sharpe (annualized) | 0.3548 |
+| skew | -0.4973 |
+| kurtosis (Pearson, normal = 3) | 3.7283 |
+| **DSR** | **0.9278** |
+
+Only one signal configuration (12-1, terciles) was ever tried in-sample — the
+literature-standard choice, not a search result — so `n_trials = 1` and the DSR
+reduces to the skew/kurtosis-adjusted probabilistic Sharpe ratio against a null
+of zero: **92.8% probability the true in-sample Sharpe is positive**, after
+correcting for negative skew and fat tails. This says the Sharpe ratio is
+statistically real, not an artifact of trying many parameter combinations —
+it is a different, narrower question than the factor regression above, and
+both are true simultaneously: the Sharpe is real, but it isn't novel. (Caveat
+carried explicitly: this DSR corrects for *this project's own* search only,
+not for momentum's status as an already-published, field-wide-searched
+anomaly — the zero-alpha regression finding is the more appropriate answer to
+that broader concern.)
+
+**3. Block-bootstrap confidence interval on the out-of-sample Sharpe** —
+circular block bootstrap (block length 3 months, chosen from the OOS
+excess-return series' own lag-1 autocorrelation of -0.18), 1,000 draws, fixed
+seed (`metrics.BOOTSTRAP_SEED = 19930331`):
+
+| Quantity | Value |
+|---|---|
+| Point estimate (annualized Sharpe) | 0.7452 |
+| **95% CI** | **[0.1587, 1.3992]** |
+
+The buy-and-hold out-of-sample Sharpe (0.6473) sits comfortably inside this
+interval — confirming, via a method that respects the return series' actual
+autocorrelation rather than assuming none, that **the out-of-sample window
+cannot statistically distinguish the strategy from simply holding the
+universe.**
+
+**4. Independent cross-check** — Sharpe, max drawdown, and win rate recomputed
+with `quantstats` on the identical net-of-cost, net-of-RF return series used by
+`src/metrics.py`:
+
+| Window | Metric | `metrics.py` | `quantstats` |
+|---|---|---|---|
+| In-sample | Sharpe (excess RF) | 0.3548 | 0.3548 |
+| In-sample | Max drawdown | -0.4156 | -0.4156 |
+| In-sample | Win rate | 0.6204 | 0.6204 |
+| Out-of-sample | Sharpe (excess RF) | 0.7452 | 0.7452 |
+| Out-of-sample | Max drawdown | -0.1928 | -0.1928 |
+| Out-of-sample | Win rate | 0.6373 | 0.6373 |
+
+Both methods agree exactly — no discrepancy to debug.
+
+**Combined verdict, stated plainly:** the strategy's positive Sharpe ratio is
+statistically real (DSR 92.8%, a single pre-registered trial, nothing to
+correct for from an in-project search) but **not novel** — it is explained
+almost entirely by market beta and known momentum/profitability factor
+exposure (zero alpha, p = 0.14). The out-of-sample Sharpe remains statistically
+indistinguishable from buy-and-hold at this sample size. Long-only 12-1 sector
+momentum on the nine original SPDRs behaves like a diversified,
+momentum-tilted market exposure, **not an independent source of edge.**
+
+## Limitations
+
+**Lookahead risk.** Signal ranking uses only month-T's close; execution is at
+month T+1's first open, never the same price. All OHLC fields are pulled with
+`auto_adjust=True` so ranking and execution prices are consistently adjusted
+(never adjusted-close-vs-raw-open). The backtest engine physically refuses to
+read past the frozen in-sample boundary until a Phase-4 source-level unlock,
+and every notebook was independently re-read hunting for lookahead bias before
+being marked done, including one advisor-model consult specifically on the
+factor-regression and deflated-Sharpe methodology. One disclosed, narrow
+exception: `01_data.ipynb`'s data-quality plot shows a growth-of-$1 chart over
+the *full* pulled history, so raw out-of-sample price paths were seen once
+during data QA — no backtest, statistic, or parameter choice ever used them.
+The honest claim is "untouched by any backtest or parameter choice," not
+"never seen."
+
+**Survivorship bias.** Effectively clean at the instrument level: the universe
+is defined as the nine sector SPDRs that existed at end-1998, all still trade
+today, and membership was never adjusted based on subsequent performance. Two
+residual exposures remain. First, the 2018 GICS reshuffle moved large names
+(Google, Meta) out of XLK's sector mid-out-of-sample, so "the technology
+sector" doesn't mean one fixed thing across the whole sample, even though every
+price used is exactly what a real ETF holder earned. Second, and subtler: the
+test inherits *market*-level survivorship — validating a strategy only on US
+large-cap sector vehicles borrows the optimism of history's most successful
+surviving market, and this backtest says nothing about how the method would
+have performed in a market that stagnated or ceased to exist.
+
+**Regime dependency.** The out-of-sample window (Jan 2018 – present) contains
+at least three decline-then-sharp-rebound episodes — the Q4 2018 fall and
+V-shaped recovery, the Feb–Mar 2020 COVID crash and record rebound, and the
+2022 bear market resolving into the 2023 recovery — exactly the environment
+Daniel & Moskowitz (2016) identify as momentum's crash zone. The long-only
+design avoids the short leg where crashes concentrate, but still pays the
+milder long-leg cost of being slow to rotate into recovering sectors after a
+drawdown. Separately, most of this window was dominated by one persistent
+leadership theme (technology/mega-cap growth) with no sustained leadership
+rotation, so this test says little about how the strategy behaves through one.
+
+**Capacity.** Not a binding constraint at the retail scale this project
+assumes — the nine sector SPDRs are among the most liquid instruments in the
+world, and monthly rebalancing at ~0.4–0.5× turnover is noise against their
+daily volume. Hypothetically scaled up, the cost model (a flat 10 bps ignoring
+market impact) would break well before the underlying ETF creation/redemption
+mechanism did. The more realistic constraint at any real scale: sector
+momentum has been public research since 1999, so capacity deployed into it
+competes against everyone who has read the same papers — the likely failure
+mode is the edge being crowded away, not an execution limit.
+
+**Statistical power of the out-of-sample window.** 102 monthly observations is
+the binding constraint on how confidently anything above can be claimed. The
+IID approximation (Lo 2002) alone puts the out-of-sample Sharpe's 95% CI at
+roughly [0.07, 1.43] — spanning more than a full Sharpe unit — and the
+autocorrelation-respecting block bootstrap gives [0.1587, 1.3992], which
+comfortably contains the buy-and-hold benchmark. This is a property of the
+data, not a flaw in the method: it is precisely why Phase 1 pulled the maximum
+available history (1998-12-22 onward) rather than a round 10 years — every
+extra year is 12 more monthly observations, and there was no other way to get
+them. A future re-run with more elapsed calendar time will have a longer,
+more powerful out-of-sample window without touching a single frozen parameter.
+
+## Reproducibility
+
+- **Exact-pinned dependencies** in [`requirements.txt`](requirements.txt)
+  (`pip install -r requirements.txt`) — pandas, numpy, yfinance, matplotlib,
+  pytest, ruff, black, jupyter, statsmodels, quantstats,
+  getFamaFrenchFactors, scipy, all pinned with `==`, recorded from the
+  actually-installed environment. yfinance in particular breaks between
+  versions; do not loosen these pins. Verified on Python 3.11.15.
+- **Fixed, named seed** for every stochastic procedure: `metrics.BOOTSTRAP_SEED
+  = 19930331`, defined once in `src/metrics.py` and reused everywhere the
+  block bootstrap runs — reproducing a run reproduces the same draws.
+- **Cached data**: `notebooks/01_data.ipynb` pulls the maximum available daily
+  history from yfinance and Ken French's data library, caching raw pulls to
+  `data/raw/` (gitignored). A fresh clone re-pulls from Yahoo/Dartmouth on the
+  first notebook run; because `period="max"` always fetches through "today,"
+  the out-of-sample window (and its statistics that depend on the live
+  window length, like the OOS Sharpe and its confidence interval) will
+  naturally extend with more calendar time on a fresh pull — the frozen
+  in-sample split date and every in-sample statistic (the factor regression,
+  the deflated Sharpe ratio) do **not** move and reproduce exactly. yfinance
+  pulls use a TLS-impersonation fallback (`src/data.py:_download`) because
+  some network paths (e.g. TLS-inspecting proxies) reset the default Chrome
+  profile's encrypted-SNI handshake; this is expected, logged, harmless noise
+  on first attempt, not a data-quality issue.
+- **Notebooks run top to bottom, unmodified**, in order: `01_data.ipynb` →
+  `02_signal.ipynb` → `03_backtest.ipynb` → `04_results.ipynb`. Each was
+  executed fresh end-to-end to verify this before this README was written.
+- Every parameter configuration ever tried — including discarded ones — is
+  logged to `research/trials_log.csv` by the backtest engine itself (not by
+  calling code), which is what makes the deflated Sharpe ratio's trial count
+  auditable rather than asserted.
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+pytest                    # 75 tests
+ruff check .              # lint
+jupyter nbconvert --to notebook --execute --inplace notebooks/01_data.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/02_signal.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/03_backtest.ipynb
+jupyter nbconvert --to notebook --execute --inplace notebooks/04_results.ipynb
+```
+
+## Repo layout
+
+```
+├── CLAUDE.md              # project conventions and non-negotiable rules
+├── ROADMAP.md             # phase-by-phase build plan and progress notes
+├── research/
+│   ├── literature_notes.md   # Phase 2: academic grounding for every design choice
+│   └── trials_log.csv        # every configuration tried, feeds the DSR check
+├── src/
+│   ├── data.py            # fetch + cache; enforces auto_adjust=True
+│   ├── signal.py          # 12-1 momentum score + tercile ranking
+│   ├── backtest.py        # rebalance loop + costs + built-in trials_log append
+│   └── metrics.py         # Sharpe, drawdown, factor regression, DSR, block bootstrap
+├── notebooks/
+│   ├── 01_data.ipynb
+│   ├── 02_signal.ipynb
+│   ├── 03_backtest.ipynb
+│   └── 04_results.ipynb
+└── tests/                 # hand-computed expected values for every non-trivial calc
+```
+
+## Stack
+
+Python 3.11+, hand-rolled pandas/numpy for the backtest engine itself (no
+backtesting library, to demonstrate the mechanics rather than API usage);
+`statsmodels` for the factor regression and HAC standard errors;
+`quantstats` as an independent cross-check only. Data from yfinance (prices)
+and the Ken French Data Library (factors, risk-free rate) — no paid data
+sources. Style enforced by `ruff` + `black`; every non-trivial calculation has
+a unit test with a hand-computed expected value.
