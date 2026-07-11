@@ -8,14 +8,18 @@ judgment call was made — future sessions need to know *why*, not just *what*.
 ## Phase 0 — Setup
 **Goal:** a working, empty project skeleton so every later phase has somewhere to go.
 
-- [ ] Create repo structure per CLAUDE.md layout
-- [ ] `requirements.txt`: pandas, numpy, yfinance, matplotlib, pytest, ruff, black,
+- [x] Create repo structure per CLAUDE.md layout
+- [x] `requirements.txt`: pandas, numpy, yfinance, matplotlib, pytest, ruff, black,
       jupyter, statsmodels, quantstats, getFamaFrenchFactors — every entry pinned
       to an exact version (`==`), recorded from the actually-installed environment
       (`pip freeze` filtered to direct deps), not guessed
-- [ ] `pyproject.toml` with ruff + black config
-- [ ] `.gitignore`: `data/`, `.venv/`, `__pycache__/`, `.ipynb_checkpoints/`, `.env`
-- [ ] Confirm environment installs cleanly (`pip install -r requirements.txt`)
+- [x] `pyproject.toml` with ruff + black config
+- [x] `.gitignore`: `data/`, `.venv/`, `__pycache__/`, `.ipynb_checkpoints/`, `.env`
+- [x] Confirm environment installs cleanly (`pip install -r requirements.txt`)
+
+*Note: Python 3.11.15; pandas resolved to 3.0.3 and numpy to 2.4.6 (current as of
+2026-07) — both pinned exactly. `settings.json` found at repo root was moved to
+`.claude/settings.json` per the CLAUDE.md layout.*
 
 **Definition of done:** `pytest` runs (even with zero tests) and `ruff check .` runs,
 both with no errors.

@@ -1,0 +1,14 @@
+# Exact-pinned direct dependencies, recorded from the actually-installed
+# environment (pip freeze filtered to direct deps) — see CLAUDE.md.
+# yfinance in particular breaks between versions; do not loosen these pins.
+black==26.5.1
+getFamaFrenchFactors==0.0.5
+jupyter==1.1.1
+matplotlib==3.11.0
+numpy==2.4.6
+pandas==3.0.3
+pytest==9.1.1
+quantstats==0.0.81
+ruff==0.15.21
+statsmodels==0.14.6
+yfinance==1.5.1
