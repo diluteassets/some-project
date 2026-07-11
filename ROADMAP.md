@@ -30,7 +30,7 @@ both with no errors.
 **Goal:** a reliable, cached, point-in-time-aware price dataset for a fixed universe,
 with the in-sample / out-of-sample boundary fixed before any signal work exists.
 
-- [ ] Pick universe: WIG20 constituents *or* the SPDR sector ETFs — pick one,
+- [x] Pick universe: WIG20 constituents *or* the SPDR sector ETFs — pick one,
       don't hedge between both for v1. Relevant trade-offs, decided here once:
       - **SPDR ETFs**: use the ORIGINAL 9 (XLB, XLE, XLF, XLI, XLK, XLP, XLU,
         XLV, XLY), all live since December 1998 — NOT the current 11. XLRE
@@ -52,19 +52,31 @@ with the in-sample / out-of-sample boundary fixed before any signal work exists.
       and Close are ALL adjusted consistently — never adjusted close alongside
       raw open. Add an automated check that fails loudly if a raw and adjusted
       field are ever mixed
-- [ ] **Fix the in-sample / out-of-sample split date NOW**, before any signal
+- [x] **Fix the in-sample / out-of-sample split date NOW**, before any signal
       code exists: roughly the last ~30% of history is out-of-sample. Write the
       date as a constant in `src/data.py` with a comment marking it frozen.
       Choosing it requires no tuning — it's just a date — and fixing it this
       early is what makes "the out-of-sample period was never looked at" true
       rather than aspirational
 - [ ] Cache raw pulls to `data/raw/` so re-runs don't re-hit the API
-- [ ] Write a data-quality check: no missing trading days beyond known holidays,
+- [x] Write a data-quality check: no missing trading days beyond known holidays,
       no zero/negative prices, splits/dividends handled, adjusted-field
       consistency confirmed
-- [ ] Explicitly document in code comments the survivorship status of the chosen
+- [x] Explicitly document in code comments the survivorship status of the chosen
       universe (the 9 original SPDRs: effectively clean; today's WIG20 list:
       biased, say so)
+
+*Status note (2026-07-11): universe = the original 9 SPDRs (user-confirmed). Split
+frozen in `src/data.py`: in-sample ends 2017-12-31, OOS starts 2018-01-01 (~31% of
+history — OOS includes the 2020 COVID crash-and-rebound, relevant to Phase 4's
+regime check). All Phase 1 code is built and unit-tested on synthetic data
+(10 tests passing), including the mixed raw/adjusted-field detector. The two
+unchecked boxes (the actual pull + populated cache) are BLOCKED by this remote
+environment's network egress policy: query1/query2/fc.yahoo.com and stooq.com all
+get policy 403s from the proxy. Once Yahoo Finance hosts are allowed (or the repo
+is run locally), a single top-to-bottom run of `notebooks/01_data.ipynb` performs
+the pull, populates `data/raw/`, and asserts a clean quality report — that run is
+the remaining definition-of-done for this phase.*
 
 **Definition of done:** `notebooks/01_data.ipynb` runs top to bottom and produces a
 clean price panel plus a printed data-quality report (date range, row counts, gaps
