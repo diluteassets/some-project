@@ -24,6 +24,16 @@ def test_annualized_sharpe_degenerate_inputs_are_nan():
     assert np.isnan(metrics.annualized_sharpe(pd.Series([0.02, 0.02, 0.02])))
 
 
+def test_win_rate_hand_computed():
+    # 3 positive months out of 5 (zero is NOT a win) -> 0.6
+    r = pd.Series([0.02, -0.01, 0.00, 0.03, 0.01])
+    assert metrics.win_rate(r) == pytest.approx(3.0 / 5.0)
+
+
+def test_win_rate_empty_is_nan():
+    assert np.isnan(metrics.win_rate(pd.Series([], dtype=float)))
+
+
 def test_equity_curve_compounds():
     r = pd.Series([0.10, -0.50, 0.20])
     assert metrics.equity_curve(r).tolist() == pytest.approx([1.1, 0.55, 0.66])

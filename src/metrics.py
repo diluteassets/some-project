@@ -43,6 +43,16 @@ def annualized_sharpe(returns: pd.Series, rf_per_period: float | pd.Series = 0.0
     return float(excess.mean()) / sd * float(np.sqrt(PERIODS_PER_YEAR))
 
 
+def win_rate(returns: pd.Series) -> float:
+    """Fraction of periods with a strictly positive return (NaN if empty).
+
+    Computed on NET returns when reported (CLAUDE.md: no zero-cost metrics).
+    """
+    if len(returns) == 0:
+        return float("nan")
+    return float((returns > 0).mean())
+
+
 def equity_curve(returns: pd.Series, initial: float = 1.0) -> pd.Series:
     """Compound a per-period return series into an equity curve."""
     return initial * (1.0 + returns).cumprod()

@@ -177,6 +177,81 @@ def out_of_sample(panel: pd.DataFrame) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------
+# Ken French factor file (risk-free rate) — the pinned RF convention (CLAUDE.md)
+# ---------------------------------------------------------------------------
+
+FF_FACTORS_URL = (
+    "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/"
+    "F-F_Research_Data_Factors_CSV.zip"
+)
+FF_CACHE = RAW_DIR / "ff_factors_monthly.csv"
+
+
+def fetch_ff_factors(force_refresh: bool = False) -> pd.DataFrame:
+    """Monthly Fama-French 3-factor file (Mkt-RF, SMB, HML, RF) as DECIMAL
+    returns, indexed by Period[M]. Cached to data/raw/ like the price pulls.
+
+    Phase 4 uses the RF column (Sharpe's excess returns); Phase 5 reuses the
+    same file for the factor regression so one consistent RF serves both —
+    the pinned convention in CLAUDE.md.
+    """
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    if FF_CACHE.exists() and not force_refresh:
+        df = pd.read_csv(FF_CACHE, dtype={"yyyymm": str})
+    else:
+        import io
+        import urllib.request
+        import zipfile
+
+        raw = urllib.request.urlopen(FF_FACTORS_URL, timeout=60).read()
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            text = z.read(z.namelist()[0]).decode("latin-1")
+        # The CSV has a text preamble, a monthly block, then annual blocks;
+        # keep only rows of the first block keyed by a 6-digit yyyymm.
+        rows = []
+        started = False
+        for line in text.splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) == 5 and len(parts[0]) == 6 and parts[0].isdigit():
+                started = True
+                rows.append(parts)
+            elif started:
+                break  # end of the monthly block
+        df = pd.DataFrame(rows, columns=["yyyymm", "Mkt-RF", "SMB", "HML", "RF"])
+        cols = ["Mkt-RF", "SMB", "HML", "RF"]
+        df[cols] = df[cols].astype(float) / 100.0  # published in percent
+        df.to_csv(FF_CACHE, index=False)
+    df.index = pd.PeriodIndex(df["yyyymm"].astype(str), freq="M")
+    return df.drop(columns=["yyyymm"])
+
+
+def ff_rf_for_months(months: pd.PeriodIndex, rf: pd.Series | None = None) -> tuple[pd.Series, int]:
+    """Align the Ken French monthly RF to a strategy month index.
+
+    The published file lags the market by a month or two; TRAILING months
+    missing from it are forward-filled from the last published value (a
+    T-bill rate — the error is basis points and uses only past information).
+    Returns (aligned_rf, n_forward_filled) so callers can DISCLOSE the fill
+    count rather than hide it. Gaps in the interior (not trailing) raise —
+    those would mean a broken file, not publication lag.
+
+    ``rf`` is injectable for tests; production callers leave it None.
+    """
+    if rf is None:
+        rf = fetch_ff_factors()["RF"]
+    aligned = rf.reindex(months)
+    missing = aligned.isna()
+    if missing.any():
+        missing_months = aligned.index[missing]
+        if (missing_months < rf.index.min()).any():
+            raise ValueError("RF series does not cover the start of the strategy window")
+        if not (missing_months > rf.index.max()).all():
+            raise ValueError("interior gap in the RF series — broken factor file, not lag")
+        aligned = aligned.ffill()  # publication lag only — all gaps are trailing
+    return aligned, int(missing.sum())
+
+
+# ---------------------------------------------------------------------------
 # Data-quality checks
 # ---------------------------------------------------------------------------
 

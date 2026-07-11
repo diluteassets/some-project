@@ -262,7 +262,13 @@ def make_oos_spanning_panel() -> pd.DataFrame:
     return build_panel(closes * 0.999, closes)
 
 
-def test_refuses_panel_extending_past_frozen_split(tmp_path):
+# The flag flipped to True in Phase 4, so the guard tests re-freeze it via
+# monkeypatch: the guard LOGIC stays tested (it is what protected Phases 2-3,
+# and what a v2 would rely on again) even though production is now unfrozen.
+
+
+def test_refuses_panel_extending_past_frozen_split(tmp_path, monkeypatch):
+    monkeypatch.setattr(backtest, "OOS_UNLOCKED", False)
     with pytest.raises(ValueError, match="frozen in-sample end"):
         run_backtest(
             make_oos_spanning_panel(), lookback=2, skip=1, n_buckets=3,
@@ -270,7 +276,8 @@ def test_refuses_panel_extending_past_frozen_split(tmp_path):
         )  # fmt: skip
 
 
-def test_refuses_explicit_end_past_frozen_split(tmp_path):
+def test_refuses_explicit_end_past_frozen_split(tmp_path, monkeypatch):
+    monkeypatch.setattr(backtest, "OOS_UNLOCKED", False)
     with pytest.raises(ValueError, match="frozen in-sample end"):
         run_backtest(
             make_oos_spanning_panel(), lookback=2, skip=1, n_buckets=3,
@@ -278,13 +285,25 @@ def test_refuses_explicit_end_past_frozen_split(tmp_path):
         )  # fmt: skip
 
 
-def test_refused_run_logs_nothing(tmp_path):
+def test_refused_run_logs_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(backtest, "OOS_UNLOCKED", False)
     log = tmp_path / "log.csv"
     with pytest.raises(ValueError):
         run_backtest(
             make_oos_spanning_panel(), lookback=2, skip=1, n_buckets=3, trials_log_path=log
         )
     assert not log.exists()
+
+
+def test_frozen_engine_slices_even_if_guard_bypassed(tmp_path, monkeypatch):
+    """Belt AND suspenders: while frozen, the engine re-slices to in-sample, so
+    even a caller that somehow skipped the refusal could not read OOS prices."""
+    monkeypatch.setattr(backtest, "OOS_UNLOCKED", False)
+    res = run_backtest(
+        make_oos_spanning_panel(), lookback=2, skip=1, n_buckets=3,
+        end="2017-12-31", trials_log_path=tmp_path / "log.csv",
+    )  # fmt: skip
+    assert res.config["end_date"] <= "2017-12-31"
 
 
 def test_in_sample_end_is_accepted(tmp_path):
@@ -346,8 +365,11 @@ def test_negative_cost_rejected(tmp_path):
         run_fixture(tmp_path, cost_bps=-1.0)
 
 
-def test_oos_flag_is_frozen_in_phase_3():
-    assert backtest.OOS_UNLOCKED is False
+def test_oos_flag_unfrozen_in_phase_4():
+    # Phase 4 flipped the flag in source — the planned, one-time unfreeze. This
+    # test pins the project state so an accidental re-freeze (or a stray edit)
+    # after the OOS run is a loud failure, not a silent behavior change.
+    assert backtest.OOS_UNLOCKED is True
 
 
 if __name__ == "__main__":

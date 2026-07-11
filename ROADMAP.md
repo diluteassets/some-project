@@ -201,31 +201,31 @@ edge survives 20 bps; cost drag is a finding, not the headline.
 **Goal:** an honest answer to "does this hold up on unseen data," not a flattering
 one.
 
-- [ ] Confirm the out-of-sample split date frozen in Phase 1 was respected: grep
+- [x] Confirm the out-of-sample split date frozen in Phase 1 was respected: grep
       the notebooks and `trials_log.csv` date ranges to verify nothing has
       touched the out-of-sample window yet. If anything has, say so in the
       write-up — an honest "the OOS window was contaminated by X" beats a quiet
       pretense that it wasn't
-- [ ] State exactly what's frozen — lookback, skip, bucket size, cost assumption,
+- [x] State exactly what's frozen — lookback, skip, bucket size, cost assumption,
       rebalance timing — all chosen on in-sample data only
-- [ ] Run the out-of-sample period exactly once, with parameters already frozen
-- [ ] Compute Sharpe ratio, max drawdown, win rate — both in- and out-of-sample —
+- [x] Run the out-of-sample period exactly once, with parameters already frozen
+- [x] Compute Sharpe ratio, max drawdown, win rate — both in- and out-of-sample —
       using the risk-free rate pinned in CLAUDE.md (the Ken French RF series)
-- [ ] Compare against buy-and-hold benchmark on the same universe/period
-- [ ] Acknowledge statistical power up front: an out-of-sample window of a few
+- [x] Compare against buy-and-hold benchmark on the same universe/period
+- [x] Acknowledge statistical power up front: an out-of-sample window of a few
       years is only ~36-90 monthly observations depending on the split, and the
       Phase 5 confidence interval on its Sharpe will be wide. That's a property
       of the data, not a flaw in the method — but it gets said explicitly in the
       write-up, not discovered with surprise in Phase 5. (This is also the
       reason Phase 1 pulls maximum history rather than 10 years.)
-- [ ] Re-read `backtest.py` and `signal.py` specifically hunting for lookahead
+- [x] Re-read `backtest.py` and `signal.py` specifically hunting for lookahead
       bias — check every `.shift()`, every rolling window boundary, the
       rank-vs-entry timing from Phase 3, and the adjusted-field consistency
       from Phase 1
-- [ ] Before checking this phase done: "consult the advisor before you continue" —
+- [x] Before checking this phase done: "consult the advisor before you continue" —
       a second, stronger read specifically for lookahead bias is worth more here
       than anywhere else in the project
-- [ ] Write down, explicitly: survivorship bias exposure, regime dependency (does
+- [x] Write down, explicitly: survivorship bias exposure, regime dependency (does
       the out-of-sample window include a market-decline-then-rebound period,
       which Phase 2's literature notes flag as exactly when momentum is most
       fragile?), and capacity (would this break down past some AUM, even
@@ -234,6 +234,32 @@ one.
 **Definition of done:** a results table (in-sample vs out-of-sample vs benchmark)
 plus a written paragraph on each of the three bias/limitation checks above — actual
 sentences, not just a checked box.
+
+> **Phase 4 notes (2026-07):** Verification came back clean — all pre-Phase-4
+> trials-log rows end 2017-12-29 and notebooks 02/03 slice via `in_sample()`
+> only. One disclosed exposure: `01_data.ipynb`'s growth-of-$1 QA plot spans the
+> full history, so raw OOS price paths were *seen once* in Phase 1 (no backtest,
+> no statistic, no parameter came from it — all frozen parameters are
+> literature-standard and pre-declared here). Write-up wording is therefore
+> "untouched by any backtest or parameter choice," never "never seen."
+> Advisor consult (independent lookahead re-read of signal/backtest/data +
+> tests): **no lookahead bug found**; action items applied — panel trimmed to
+> the last complete month (2026-06-30) so no partial holding month enters
+> monthly stats, and terminal-mark/no-exit-cost treatment disclosed
+> symmetrically for strategy and benchmark.
+> Judgment calls: single full-history engine run split at the frozen boundary
+> (an OOS-only slice would burn the first 12 OOS months as signal warm-up); OOS
+> reported at the frozen 10 bps only (cost grid stays in-sample); per-window
+> equal-weight buy-and-hold benchmark bought at each window's first entry open;
+> Ken French RF trailing publication lag forward-filled (1 month, disclosed).
+> **Phase 5 must count DSR trials as trials_log rows with
+> `end_date <= data.IN_SAMPLE_END`** — the Phase 4 confirmatory run logged one
+> full-history row with `is_signal_trial=True` (new window) that is not a
+> search trial and must not inflate the count.
+> Result, honestly: in-sample the strategy did NOT beat buy-and-hold net of
+> costs and excess of RF (Sharpe 0.35 vs 0.42); out-of-sample 0.75 vs 0.65 with
+> a shallower max drawdown (-19% vs -25%), but the ~±0.68 CI half-width at 102
+> OOS months makes the two statistically indistinguishable so far.
 
 ---
 
