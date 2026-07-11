@@ -93,32 +93,32 @@ found, adjustment-consistency check), and the frozen out-of-sample split date is
 month — grounded in the actual literature, not just convention-by-assumption.
 **All work in this phase uses in-sample data only.**
 
-- [ ] Compute trailing 12-month return, skipping the most recent 1 month (the
+- [x] Compute trailing 12-month return, skipping the most recent 1 month (the
       standard 12-1 convention)
-- [ ] Rank universe monthly; assign to top/bottom bucket — sized to the ACTUAL
+- [x] Rank universe monthly; assign to top/bottom bucket — sized to the ACTUAL
       universe: with the 9 sector ETFs, quintiles would mean ~2 names per bucket
       (a coin flip), so use terciles (top/bottom 3); with WIG20's 20 names,
       terciles (~6-7 names) also make sense; quintiles only become reasonable
       somewhere above ~25 names. Note: an earlier version of this file had the
       small/large examples reversed — the ETF universe is the SMALLER one
-- [ ] Unit test: hand-compute the momentum score for 2-3 known dates/tickers and
+- [x] Unit test: hand-compute the momentum score for 2-3 known dates/tickers and
       assert the function matches
-- [ ] **Literature grounding**: read enough of Jegadeesh & Titman (1993) to confirm
+- [x] **Literature grounding**: read enough of Jegadeesh & Titman (1993) to confirm
       the 12-1 convention and the rough magnitude of return it originally
       documented, so the implementation has something real to be checked against
-- [ ] **If the universe is the sector ETFs**: also read the core finding of
+- [x] **If the universe is the sector ETFs**: also read the core finding of
       Moskowitz & Grinblatt (1999), "Do Industries Explain Momentum?" — momentum
       across industry portfolios is its own documented effect, distinct from
       individual-stock momentum, and it is the actual thing a sector-ETF
       implementation tests. Citing J&T alone for a sector-level strategy is a
       subtle mismatch a careful reader would catch
-- [ ] **Momentum crash awareness**: read the core finding of Daniel & Moskowitz
+- [x] **Momentum crash awareness**: read the core finding of Daniel & Moskowitz
       (2016), "Momentum Crashes" — the strategy's short leg is what blows up,
       specifically after a market decline followed by a sharp rebound, because
       past losers' betas spike in exactly that window. A long-only design
       (chosen in Phase 3) is structurally much less exposed to this. Write that
       down as the *reason*, not just "simpler to implement"
-- [ ] Write `research/literature_notes.md`: one paragraph each on the 12-1
+- [x] Write `research/literature_notes.md`: one paragraph each on the 12-1
       convention's origin, the momentum-crash mechanism, why long-only was
       chosen partly because of it, and (if sector ETFs) the industry-momentum
       finding and what it means for interpreting the result
@@ -126,6 +126,17 @@ month — grounded in the actual literature, not just convention-by-assumption.
 **Definition of done:** `notebooks/02_signal.ipynb` shows the signal computed and
 sanity-checked against at least one manually-verified data point — on in-sample
 data only — and `research/literature_notes.md` exists with the paragraphs above.
+
+**Phase 2 notes (2026-07-11):** terciles (top/bottom 3 of 9) per the roadmap's own
+sizing rule. Kept the 12-1 window even though Moskowitz & Grinblatt find industry
+momentum strong at 1-month horizons — comparability with the standard convention,
+and avoiding a horizon search that would inflate Phase 5's trial count (caveat
+recorded in the notes). Long-only *rationale* (crash mechanism + M&G's buy-side
+finding) is written down now; the decision is formalized in Phase 3 as scheduled.
+The notebook's manual spot-check caught an off-by-one in its own hand-picked date
+(T−12 for Dec-2007 is Dec-2006, not Nov-2006) — the pipeline was right, the first
+draft of the check was wrong; left documented in the notebook as a warning.
+
 
 ---
 
