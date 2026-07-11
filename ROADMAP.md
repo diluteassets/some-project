@@ -268,13 +268,13 @@ sentences, not just a checked box.
 that were tried. This is the phase most retail backtests skip, and skipping it is
 exactly how "found edge" turns into "found noise."
 
-- [ ] **Factor benchmark**: pull the actual published momentum factor (UMD/MOM)
+- [x] **Factor benchmark**: pull the actual published momentum factor (UMD/MOM)
       monthly returns from the Ken French Data Library (directly, or via the
       `getFamaFrenchFactors` package) and compare the strategy against it
       directly — not just against buy-and-hold. Use the RF series from the same
       file for all excess-return calculations, so Sharpe and regression use one
       consistent risk-free rate
-- [ ] **Factor regression**: regress the strategy's excess returns on the
+- [x] **Factor regression**: regress the strategy's excess returns on the
       Fama-French 5 factors *plus* the momentum factor itself (a 6-factor/
       Carhart-style regression), using Newey-West HAC standard errors
       (`statsmodels`, `cov_type="HAC"`), since monthly strategy returns are
@@ -283,20 +283,20 @@ exactly how "found edge" turns into "found noise."
       momentum factor is included, the honest conclusion is "this replicates
       known momentum," not "this found something new" — that is still a
       legitimate, reportable result, not a failure
-- [ ] If the chosen universe is WIG20 (Phase 1): note explicitly that Ken
+- [x] If the chosen universe is WIG20 (Phase 1): note explicitly that Ken
       French's factors are US/developed-market factors AND that strategy
       returns are PLN against USD-denominated factors and risk-free rate, so
       this regression is a directional sanity check, not a precise attribution.
       If the universe is the US sector ETFs, neither caveat applies and the
       regression is a clean test
-- [ ] **Deflated Sharpe Ratio**: using `research/trials_log.csv` from Phase 3,
+- [x] **Deflated Sharpe Ratio**: using `research/trials_log.csv` from Phase 3,
       estimate how many effectively independent configurations were tried and
       compute the deflated Sharpe ratio (Bailey & López de Prado, 2014) on the
       in-sample result. Count only rows with `is_signal_trial = True` — the
       cost-grid re-runs vary an assumption, not the signal, and inflating the
       trial count with them would make the DSR misleadingly harsh in a way
       that's just as dishonest as making it misleadingly kind
-- [ ] **Block-bootstrap confidence interval**: resample the out-of-sample monthly
+- [x] **Block-bootstrap confidence interval**: resample the out-of-sample monthly
       returns (~1,000 draws) and report a confidence interval on the Sharpe
       ratio, not just the point estimate — using a BLOCK bootstrap (circular or
       stationary, block length of a few months), not an IID bootstrap. The
@@ -304,7 +304,7 @@ exactly how "found edge" turns into "found noise."
       are autocorrelated; an IID bootstrap ignores exactly that autocorrelation
       and understates the CI width. The two choices must be consistent. Fixed
       seed per CLAUDE.md
-- [ ] **Independent cross-check**: compute Sharpe, max drawdown, and win rate a
+- [x] **Independent cross-check**: compute Sharpe, max drawdown, and win rate a
       second way using `quantstats` on the same return series produced by
       `metrics.py`. If they disagree, there is a bug — find it before trusting
       either number
@@ -317,7 +317,7 @@ exactly how "found edge" turns into "found noise."
       walk-forward on frozen parameters is the pragmatic middle ground if
       pursued at all
 
-- [ ] Before writing up results: "consult the advisor before you continue" on the
+- [x] Before writing up results: "consult the advisor before you continue" on the
       Deflated Sharpe Ratio and factor-regression setup specifically — these are
       the two calculations in the whole project where a subtle statistical
       mistake is both easiest to make and hardest to notice by re-reading your
@@ -327,6 +327,94 @@ exactly how "found edge" turns into "found noise."
 table (alpha, t-stat, R²), the deflated Sharpe ratio and what it implies about the
 number of trials run, the block-bootstrap confidence interval (with the block
 choice stated), and confirmation that the independent cross-check matched.
+
+> **Phase 5 notes (2026-07):** Universe is the 9-ETF SPDR set (Phase 1), so the
+> WIG20 currency/factor-mismatch caveat above does not apply — the regression is
+> a clean test on the same US-market factors and instruments. Factor data source:
+> hand-rolled fetchers in `src/data.py` (`fetch_ff5_factors`, `fetch_momentum_factor`,
+> `fetch_carhart6_factors`) parsing the Ken French CSV-in-zip files directly,
+> the same pattern as the existing FF3/RF fetcher — the `getFamaFrenchFactors`
+> package was tried first and rejected: it executes a network call as a
+> top-level import side effect and depends on `lxml`, which isn't installed and
+> isn't in `requirements.txt`; reusing the project's own hand-rolled, testable
+> parser was more consistent with CLAUDE.md's data-source conventions anyway.
+> RF is reused from the existing FF3 fetcher (not re-derived from the FF5 file)
+> with a cross-file consistency assertion, so Sharpe (Phase 4) and the
+> regression (Phase 5) share exactly one risk-free series.
+>
+> **Results, in full:** in-sample (216 months) Carhart 6-factor regression, HAC
+> (Newey-West rule-of-thumb, 4 lags): alpha = -0.001967/mo (-2.34% annualized),
+> t = -1.464, p = 0.143, R² = 0.789. Mkt-RF beta 1.03 (t=26.3), UMD beta 0.195
+> (t=4.29, significant), RMW beta 0.232 (t=3.09, significant); SMB, HML, CMA not
+> significant. **No evidence of alpha beyond known factor exposure** — the
+> honest conclusion is replication of momentum/profitability exposure, not a
+> new finding.
+>
+> Deflated Sharpe Ratio: `N_TRIALS=1` (only the single literature-pinned 12-1/
+> tercile configuration was ever run in-sample with `is_signal_trial=True` and
+> `end_date <= IN_SAMPLE_END`; the Phase 4 full-history confirmatory row is
+> correctly excluded by that filter). With one trial, `expected_max_sharpe`
+> returns exactly 0 by definition (no multiple-testing correction applies to a
+> single trial), so DSR reduces to the skew/kurtosis-adjusted PSR against a
+> null of zero: observed monthly Sharpe 0.1024 (annualized 0.3548), skew
+> -0.497, Pearson kurtosis 3.728, **DSR = 0.9278**. Caveat carried explicitly in
+> the notebook: this corrects for this project's own search only, not for
+> momentum's status as an already-published, field-wide-searched anomaly — the
+> factor regression's zero-alpha finding is the more appropriate answer to that
+> broader concern.
+>
+> Block-bootstrap OOS Sharpe CI: circular block bootstrap, block length 3
+> months (fixed before inspecting the result), 1000 draws, seed 19930331
+> (`metrics.BOOTSTRAP_SEED`). Point estimate 0.7452, **95% CI [0.1587,
+> 1.3992]** — contains Phase 4's buy-and-hold OOS Sharpe (0.65) comfortably, so
+> the out-of-sample window still cannot statistically distinguish the strategy
+> from the benchmark, now confirmed with an autocorrelation-respecting method
+> rather than Phase 4's IID approximation.
+>
+> quantstats cross-check matched `metrics.py` on Sharpe, max drawdown, and win
+> rate for both windows on the first attempt — no debugging iteration needed
+> (stated plainly rather than implying a fight that didn't happen). quantstats'
+> `rf` parameter only accepts a scalar annualized rate and cannot represent the
+> Ken French series' month-to-month variation, so both windows' RF was
+> subtracted first and quantstats was called with `rf=0` on the resulting
+> excess-return series — the only way to hand both libraries the identical
+> series to check, rather than comparing two different ones.
+>
+> Advisor consult (Fable, independent review of the DSR and factor-regression
+> methodology): overall verdict **sound, four wording fixes applied, no code
+> changes needed**. Findings applied: (1) the block-bootstrap docstring and
+> notebook claimed IID resampling "understates" CI width as a blanket
+> statement, but this project's own OOS excess returns have *negative* lag-1
+> autocorrelation (-0.18), which if anything means IID overstates the width
+> here — the claim was made direction-agnostic and the Phase 4 paragraph making
+> the original one-directional claim was corrected in place, since Phase 5
+> discovered evidence contradicting it; (2) "the strategy's edge is real" was
+> corrected to "the strategy's Sharpe is real" — DSR speaks to whether the
+> Sharpe is noise, not to whether it constitutes skill beyond known factors,
+> and the original wording blurred that distinction against the regression's
+> own finding; (3) added the field-wide-search caveat above; (4) relabeled the
+> Newey-West lag rule as a fixed rule-of-thumb rather than NW's data-dependent
+> "automatic bandwidth" procedure, which it is not. One judgment call the
+> advisor did not flag but is recorded here: while re-running the notebook to
+> verify Phase 5, a bug was found in Phase 4's own "verify OOS untouched"
+> assertion — it asserted zero post-in-sample rows in the append-only
+> `trials_log.csv`, which can only ever be true on the notebook's first-ever
+> execution, breaking the Phase 6 "runs top to bottom" requirement on every
+> subsequent run. Fixed by checking that any post-IS rows match this run's own
+> frozen full-history signal config (the only kind of repeat that's not
+> contamination) rather than asserting there are none.
+>
+> **Phase 5 verdict, honestly:** the strategy's positive in-sample Sharpe is
+> statistically real (DSR 92.8%, single trial, no in-project overfitting to
+> correct for) but not novel — it is explained almost entirely by market beta
+> and known momentum/profitability factor exposure (zero alpha, p=0.14). The
+> out-of-sample Sharpe remains statistically indistinguishable from
+> buy-and-hold at this sample size, now via an autocorrelation-aware interval
+> rather than an approximation. Combined verdict: long-only 12-1 sector
+> momentum on the nine original SPDRs behaves like a diversified,
+> momentum-tilted market exposure, not an independent source of edge — the
+> correct, publishable conclusion per this project's prime directive, not a
+> disappointing one to soften.
 
 ---
 

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 UNIVERSE: tuple[str, ...] = ("XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY")
@@ -177,7 +178,8 @@ def out_of_sample(panel: pd.DataFrame) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------
-# Ken French factor file (risk-free rate) — the pinned RF convention (CLAUDE.md)
+# Ken French factor files (risk-free rate + Phase 5 regressors) — the pinned
+# RF convention (CLAUDE.md)
 # ---------------------------------------------------------------------------
 
 FF_FACTORS_URL = (
@@ -186,43 +188,127 @@ FF_FACTORS_URL = (
 )
 FF_CACHE = RAW_DIR / "ff_factors_monthly.csv"
 
+FF5_FACTORS_URL = (
+    "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/"
+    "F-F_Research_Data_5_Factors_2x3_CSV.zip"
+)
+FF5_CACHE = RAW_DIR / "ff5_factors_monthly.csv"
+
+MOM_FACTOR_URL = (
+    "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/" "F-F_Momentum_Factor_CSV.zip"
+)
+MOM_CACHE = RAW_DIR / "momentum_factor_monthly.csv"
+
+
+def _parse_ff_monthly_text(text: str, value_cols: list[str]) -> pd.DataFrame:
+    """Pure parser for a Ken French monthly CSV's text (no network/cache I/O).
+
+    Each file has a text preamble, a monthly block keyed by 6-digit yyyymm,
+    then annual blocks (and, for the momentum file, -99 sentinels for missing
+    months) — only the monthly block is kept, and -99 becomes NaN before the
+    percent-to-decimal scaling so a missing month never turns into -0.99.
+    Returns a frame indexed by Period[M].
+    """
+    rows = []
+    started = False
+    n_cols = len(value_cols) + 1
+    for line in text.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) == n_cols and len(parts[0]) == 6 and parts[0].isdigit():
+            started = True
+            rows.append(parts)
+        elif started:
+            break  # end of the monthly block
+    df = pd.DataFrame(rows, columns=["yyyymm", *value_cols])
+    df[value_cols] = df[value_cols].astype(float).replace(-99.0, np.nan) / 100.0
+    df.index = pd.PeriodIndex(df["yyyymm"].astype(str), freq="M")
+    return df.drop(columns=["yyyymm"])
+
+
+def _fetch_ff_csv(
+    url: str, cache: Path, value_cols: list[str], force_refresh: bool
+) -> pd.DataFrame:
+    """Download-or-cache wrapper around ``_parse_ff_monthly_text``."""
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    if cache.exists() and not force_refresh:
+        df = pd.read_csv(cache, dtype={"yyyymm": str})
+        df.index = pd.PeriodIndex(df["yyyymm"].astype(str), freq="M")
+        return df.drop(columns=["yyyymm"])
+
+    import io
+    import urllib.request
+    import zipfile
+
+    raw = urllib.request.urlopen(url, timeout=60).read()
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        text = z.read(z.namelist()[0]).decode("latin-1")
+    df = _parse_ff_monthly_text(text, value_cols)
+    df.reset_index().rename(columns={"index": "yyyymm"}).assign(
+        yyyymm=lambda d: d["yyyymm"].astype(str)
+    ).to_csv(cache, index=False)
+    return df
+
 
 def fetch_ff_factors(force_refresh: bool = False) -> pd.DataFrame:
     """Monthly Fama-French 3-factor file (Mkt-RF, SMB, HML, RF) as DECIMAL
     returns, indexed by Period[M]. Cached to data/raw/ like the price pulls.
 
-    Phase 4 uses the RF column (Sharpe's excess returns); Phase 5 reuses the
-    same file for the factor regression so one consistent RF serves both —
-    the pinned convention in CLAUDE.md.
+    This file's RF column is THE canonical risk-free series for the whole
+    project (Phase 4's Sharpe ratios and Phase 5's factor regression both use
+    it) — the pinned convention in CLAUDE.md. Phase 5's 5-factor and momentum
+    files below are fetched only for their non-RF columns; see
+    ``fetch_carhart6_factors``.
     """
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
-    if FF_CACHE.exists() and not force_refresh:
-        df = pd.read_csv(FF_CACHE, dtype={"yyyymm": str})
-    else:
-        import io
-        import urllib.request
-        import zipfile
+    return _fetch_ff_csv(FF_FACTORS_URL, FF_CACHE, ["Mkt-RF", "SMB", "HML", "RF"], force_refresh)
 
-        raw = urllib.request.urlopen(FF_FACTORS_URL, timeout=60).read()
-        with zipfile.ZipFile(io.BytesIO(raw)) as z:
-            text = z.read(z.namelist()[0]).decode("latin-1")
-        # The CSV has a text preamble, a monthly block, then annual blocks;
-        # keep only rows of the first block keyed by a 6-digit yyyymm.
-        rows = []
-        started = False
-        for line in text.splitlines():
-            parts = [p.strip() for p in line.split(",")]
-            if len(parts) == 5 and len(parts[0]) == 6 and parts[0].isdigit():
-                started = True
-                rows.append(parts)
-            elif started:
-                break  # end of the monthly block
-        df = pd.DataFrame(rows, columns=["yyyymm", "Mkt-RF", "SMB", "HML", "RF"])
-        cols = ["Mkt-RF", "SMB", "HML", "RF"]
-        df[cols] = df[cols].astype(float) / 100.0  # published in percent
-        df.to_csv(FF_CACHE, index=False)
-    df.index = pd.PeriodIndex(df["yyyymm"].astype(str), freq="M")
-    return df.drop(columns=["yyyymm"])
+
+def fetch_ff5_factors(force_refresh: bool = False) -> pd.DataFrame:
+    """Monthly Fama-French 5-factor file (Mkt-RF, SMB, HML, RMW, CMA, RF)."""
+    return _fetch_ff_csv(
+        FF5_FACTORS_URL, FF5_CACHE, ["Mkt-RF", "SMB", "HML", "RMW", "CMA", "RF"], force_refresh
+    )
+
+
+def fetch_momentum_factor(force_refresh: bool = False) -> pd.DataFrame:
+    """Monthly Ken French momentum factor (UMD, published as ``Mom``)."""
+    return _fetch_ff_csv(MOM_FACTOR_URL, MOM_CACHE, ["Mom"], force_refresh)
+
+
+def fetch_carhart6_factors(force_refresh: bool = False) -> pd.DataFrame:
+    """Mkt-RF, SMB, HML, RMW, CMA, UMD, RF monthly, indexed by Period[M] —
+    Phase 5's regressors for the Carhart-style 6-factor regression.
+
+    RF is reused from ``fetch_ff_factors`` (the canonical series Phase 4's
+    Sharpe already uses), NOT re-derived from the 5-factor file, so Sharpe
+    and the regression share one risk-free rate (CLAUDE.md pinned
+    convention). The 5-factor file's own RF column is still fetched and
+    cross-checked against the canonical one as a data-quality guard — Ken
+    French publishes both from the same T-bill series, so any material
+    disagreement means a broken/misaligned pull, not a legitimate second RF.
+    """
+    ff3 = fetch_ff_factors(force_refresh=force_refresh)
+    ff5 = fetch_ff5_factors(force_refresh=force_refresh)
+    mom = fetch_momentum_factor(force_refresh=force_refresh)
+    common = ff3.index.intersection(ff5.index).intersection(mom.index)
+    if len(common) == 0:
+        raise ValueError("no overlapping months across the FF3/FF5/momentum factor files")
+    rf_mismatch = float((ff5.loc[common, "RF"] - ff3.loc[common, "RF"]).abs().max())
+    if rf_mismatch > 1e-4:
+        raise RuntimeError(
+            f"FF5 file's RF disagrees with the canonical FF3 RF by {rf_mismatch:.6f} "
+            "— factor files inconsistent, do not trust this pull"
+        )
+    return pd.DataFrame(
+        {
+            "Mkt-RF": ff5.loc[common, "Mkt-RF"],
+            "SMB": ff5.loc[common, "SMB"],
+            "HML": ff5.loc[common, "HML"],
+            "RMW": ff5.loc[common, "RMW"],
+            "CMA": ff5.loc[common, "CMA"],
+            "UMD": mom.loc[common, "Mom"],
+            "RF": ff3.loc[common, "RF"],
+        }
+    )
 
 
 def ff_rf_for_months(months: pd.PeriodIndex, rf: pd.Series | None = None) -> tuple[pd.Series, int]:

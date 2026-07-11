@@ -160,5 +160,97 @@ def test_in_sample_slice_never_crosses_split():
     assert data.out_of_sample(panel).index.min() >= pd.Timestamp(data.OOS_START)
 
 
+# ---------------------------------------------------------------------------
+# Phase 5 — Ken French FF5 / momentum factor parsing (pure text, no network)
+# ---------------------------------------------------------------------------
+
+FF3_SAMPLE_TEXT = """This file was created by CMPT_ME_BEME_RETS using the 202605 CRSP database.
+
+,Mkt-RF,SMB,HML,RF
+196307,   -0.39,   -0.48,   -0.81,    0.27
+196308,    5.08,   -0.80,    1.70,    0.25
+
+  Annual Factors: January-December
+"""
+
+FF5_SAMPLE_TEXT = """This file was created using the 202605 CRSP database.
+
+,Mkt-RF,SMB,HML,RMW,CMA,RF
+196307,   -0.39,   -0.48,   -0.81,    0.64,   -1.15,    0.27
+196308,    5.08,   -0.80,    1.70,    0.40,   -0.38,    0.25
+
+  Annual Factors: January-December
+"""
+
+MOM_SAMPLE_TEXT = """This file was created using the 202605 CRSP database.
+
+,Mom
+192701,   0.57
+192702,  -1.51
+192703,  -99.00
+
+  Annual Factors: January-December
+"""
+
+
+def test_parse_ff_monthly_text_hand_computed():
+    df = data._parse_ff_monthly_text(FF3_SAMPLE_TEXT, ["Mkt-RF", "SMB", "HML", "RF"])
+    assert list(df.index) == [pd.Period("1963-07", "M"), pd.Period("1963-08", "M")]
+    assert df.loc["1963-07", "Mkt-RF"] == pytest.approx(-0.0039)
+    assert df.loc["1963-07", "RF"] == pytest.approx(0.0027)
+    assert df.loc["1963-08", "SMB"] == pytest.approx(-0.0080)
+
+
+def test_parse_ff_monthly_text_stops_at_annual_block():
+    df = data._parse_ff_monthly_text(FF3_SAMPLE_TEXT, ["Mkt-RF", "SMB", "HML", "RF"])
+    assert len(df) == 2  # the "Annual Factors" block must not leak in
+
+
+def test_parse_ff5_monthly_text_hand_computed():
+    df = data._parse_ff_monthly_text(FF5_SAMPLE_TEXT, ["Mkt-RF", "SMB", "HML", "RMW", "CMA", "RF"])
+    assert df.loc["1963-08", "RMW"] == pytest.approx(0.0040)
+    assert df.loc["1963-08", "CMA"] == pytest.approx(-0.0038)
+
+
+def test_parse_momentum_text_sentinel_becomes_nan():
+    # -99.00 (raw, before the /100 scaling) marks a missing month in Ken
+    # French's own file documentation and must never be read as a -99 return.
+    df = data._parse_ff_monthly_text(MOM_SAMPLE_TEXT, ["Mom"])
+    assert df.loc["1927-01", "Mom"] == pytest.approx(0.0057)
+    assert np.isnan(df.loc["1927-03", "Mom"])
+
+
+def test_fetch_carhart6_factors_rf_mismatch_raises(monkeypatch):
+    idx = pd.period_range("2000-01", periods=5, freq="M")
+    ff3 = pd.DataFrame({"Mkt-RF": 0.0, "SMB": 0.0, "HML": 0.0, "RF": 0.003}, index=idx)
+    ff5 = pd.DataFrame(
+        {"Mkt-RF": 0.0, "SMB": 0.0, "HML": 0.0, "RMW": 0.0, "CMA": 0.0, "RF": 0.009},
+        index=idx,
+    )
+    mom = pd.DataFrame({"Mom": 0.0}, index=idx)
+    monkeypatch.setattr(data, "fetch_ff_factors", lambda force_refresh=False: ff3)
+    monkeypatch.setattr(data, "fetch_ff5_factors", lambda force_refresh=False: ff5)
+    monkeypatch.setattr(data, "fetch_momentum_factor", lambda force_refresh=False: mom)
+    with pytest.raises(RuntimeError, match="factor files inconsistent"):
+        data.fetch_carhart6_factors()
+
+
+def test_fetch_carhart6_factors_combines_sources(monkeypatch):
+    idx = pd.period_range("2000-01", periods=5, freq="M")
+    ff3 = pd.DataFrame({"Mkt-RF": 0.01, "SMB": 0.02, "HML": 0.03, "RF": 0.003}, index=idx)
+    ff5 = pd.DataFrame(
+        {"Mkt-RF": 0.01, "SMB": 0.02, "HML": 0.03, "RMW": 0.04, "CMA": 0.05, "RF": 0.003},
+        index=idx,
+    )
+    mom = pd.DataFrame({"Mom": 0.06}, index=idx)
+    monkeypatch.setattr(data, "fetch_ff_factors", lambda force_refresh=False: ff3)
+    monkeypatch.setattr(data, "fetch_ff5_factors", lambda force_refresh=False: ff5)
+    monkeypatch.setattr(data, "fetch_momentum_factor", lambda force_refresh=False: mom)
+    out = data.fetch_carhart6_factors()
+    assert list(out.columns) == ["Mkt-RF", "SMB", "HML", "RMW", "CMA", "UMD", "RF"]
+    assert (out["UMD"] == 0.06).all()
+    assert (out["RF"] == 0.003).all()  # the canonical FF3 RF, not FF5's
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
