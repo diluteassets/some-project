@@ -1,0 +1,297 @@
+# ROADMAP — Cross-Sectional Momentum Strategy
+
+Status: check boxes as they're completed. Add a short note under a phase if a
+judgment call was made — future sessions need to know *why*, not just *what*.
+
+---
+
+## Phase 0 — Setup
+**Goal:** a working, empty project skeleton so every later phase has somewhere to go.
+
+- [ ] Create repo structure per CLAUDE.md layout
+- [ ] `requirements.txt`: pandas, numpy, yfinance, matplotlib, pytest, ruff, black,
+      jupyter, statsmodels, quantstats, getFamaFrenchFactors — every entry pinned
+      to an exact version (`==`), recorded from the actually-installed environment
+      (`pip freeze` filtered to direct deps), not guessed
+- [ ] `pyproject.toml` with ruff + black config
+- [ ] `.gitignore`: `data/`, `.venv/`, `__pycache__/`, `.ipynb_checkpoints/`, `.env`
+- [ ] Confirm environment installs cleanly (`pip install -r requirements.txt`)
+
+**Definition of done:** `pytest` runs (even with zero tests) and `ruff check .` runs,
+both with no errors.
+
+---
+
+## Phase 1 — Data
+**Goal:** a reliable, cached, point-in-time-aware price dataset for a fixed universe,
+with the in-sample / out-of-sample boundary fixed before any signal work exists.
+
+- [ ] Pick universe: WIG20 constituents *or* the SPDR sector ETFs — pick one,
+      don't hedge between both for v1. Relevant trade-offs, decided here once:
+      - **SPDR ETFs**: use the ORIGINAL 9 (XLB, XLE, XLF, XLI, XLK, XLP, XLU,
+        XLV, XLY), all live since December 1998 — NOT the current 11. XLRE
+        (2015) and XLC (2018) have partial history, and the 2018 GICS
+        reshuffle that created XLC moved Google/Meta out of XLK, changing
+        sector definitions mid-sample. The 9-ETF universe is genuinely fixed,
+        survivorship-clean, and gives ~27 years of history instead of 10.
+        Document the GICS-reshuffle caveat (XLK's composition still changed in
+        2018 even though the ticker didn't) in code comments.
+      - **WIG20**: today's constituent list is survivorship-biased and must be
+        labelled as such; realistic WSE trading costs are well above 10bps
+        (see Phase 3); returns are PLN against USD factor benchmarks (see
+        Phase 5). All workable, but all three must be carried honestly.
+- [ ] Pull the MAXIMUM available daily OHLCV history for the chosen universe —
+      not a round 10 years. Statistical power is the binding constraint on this
+      whole project (see Phase 5); with monthly rebalancing, every extra year is
+      12 more observations, and there is no other way to get them
+- [ ] Pull with `auto_adjust=True` (or the Stooq equivalent) so Open, High, Low,
+      and Close are ALL adjusted consistently — never adjusted close alongside
+      raw open. Add an automated check that fails loudly if a raw and adjusted
+      field are ever mixed
+- [ ] **Fix the in-sample / out-of-sample split date NOW**, before any signal
+      code exists: roughly the last ~30% of history is out-of-sample. Write the
+      date as a constant in `src/data.py` with a comment marking it frozen.
+      Choosing it requires no tuning — it's just a date — and fixing it this
+      early is what makes "the out-of-sample period was never looked at" true
+      rather than aspirational
+- [ ] Cache raw pulls to `data/raw/` so re-runs don't re-hit the API
+- [ ] Write a data-quality check: no missing trading days beyond known holidays,
+      no zero/negative prices, splits/dividends handled, adjusted-field
+      consistency confirmed
+- [ ] Explicitly document in code comments the survivorship status of the chosen
+      universe (the 9 original SPDRs: effectively clean; today's WIG20 list:
+      biased, say so)
+
+**Definition of done:** `notebooks/01_data.ipynb` runs top to bottom and produces a
+clean price panel plus a printed data-quality report (date range, row counts, gaps
+found, adjustment-consistency check), and the frozen out-of-sample split date is in
+`src/data.py`.
+
+---
+
+## Phase 2 — Signal
+**Goal:** a monthly momentum score per asset, correctly excluding the most recent
+month — grounded in the actual literature, not just convention-by-assumption.
+**All work in this phase uses in-sample data only.**
+
+- [ ] Compute trailing 12-month return, skipping the most recent 1 month (the
+      standard 12-1 convention)
+- [ ] Rank universe monthly; assign to top/bottom bucket — sized to the ACTUAL
+      universe: with the 9 sector ETFs, quintiles would mean ~2 names per bucket
+      (a coin flip), so use terciles (top/bottom 3); with WIG20's 20 names,
+      terciles (~6-7 names) also make sense; quintiles only become reasonable
+      somewhere above ~25 names. Note: an earlier version of this file had the
+      small/large examples reversed — the ETF universe is the SMALLER one
+- [ ] Unit test: hand-compute the momentum score for 2-3 known dates/tickers and
+      assert the function matches
+- [ ] **Literature grounding**: read enough of Jegadeesh & Titman (1993) to confirm
+      the 12-1 convention and the rough magnitude of return it originally
+      documented, so the implementation has something real to be checked against
+- [ ] **If the universe is the sector ETFs**: also read the core finding of
+      Moskowitz & Grinblatt (1999), "Do Industries Explain Momentum?" — momentum
+      across industry portfolios is its own documented effect, distinct from
+      individual-stock momentum, and it is the actual thing a sector-ETF
+      implementation tests. Citing J&T alone for a sector-level strategy is a
+      subtle mismatch a careful reader would catch
+- [ ] **Momentum crash awareness**: read the core finding of Daniel & Moskowitz
+      (2016), "Momentum Crashes" — the strategy's short leg is what blows up,
+      specifically after a market decline followed by a sharp rebound, because
+      past losers' betas spike in exactly that window. A long-only design
+      (chosen in Phase 3) is structurally much less exposed to this. Write that
+      down as the *reason*, not just "simpler to implement"
+- [ ] Write `research/literature_notes.md`: one paragraph each on the 12-1
+      convention's origin, the momentum-crash mechanism, why long-only was
+      chosen partly because of it, and (if sector ETFs) the industry-momentum
+      finding and what it means for interpreting the result
+
+**Definition of done:** `notebooks/02_signal.ipynb` shows the signal computed and
+sanity-checked against at least one manually-verified data point — on in-sample
+data only — and `research/literature_notes.md` exists with the paragraphs above.
+
+---
+
+## Phase 3 — Backtest engine
+**Goal:** a vectorized, monthly-rebalanced backtest with realistic costs and no
+timing leakage between signal and execution.
+**Every backtest in this phase runs on the in-sample window only.** Running even
+one "just to see" full-history backtest here burns the out-of-sample period and
+invalidates Phase 4's headline claim — this is now a non-negotiable in CLAUDE.md.
+
+- [ ] Build the rebalance loop by hand (pandas/numpy) — no backtesting library
+      for this core piece. The engine takes a date range and must be physically
+      incapable of reading past the in-sample end date until Phase 4 unfreezes it
+- [ ] Decide and document: long-only or long/short. Long-only is simpler, more
+      realistic for a retail-scale writeup, *and* structurally avoids most of the
+      momentum-crash risk documented in Phase 2 — record both reasons
+- [ ] Weighting within the bucket: equal-weight (pinned in CLAUDE.md) — document
+      in code comments
+- [ ] Rank using month-T close; enter positions at the T+1 open (or next available
+      price) — never the same close used to rank. Comment this explicitly in code
+      so a future reader doesn't "fix" it into a lookahead bug. Both prices must
+      come from the consistently-adjusted panel from Phase 1
+- [ ] Apply transaction costs using the pinned convention in CLAUDE.md:
+      cost_bps × Σ|Δweight| per rebalance (two-sided traded volume) — flat 10bps
+      to start. If the universe is WIG20, treat 10bps as optimistic for WSE
+      spreads and expect the realistic base case to sit nearer the 50bps grid
+      point than the 10bps one — plan the write-up's framing accordingly
+- [ ] **Cost sensitivity grid**: re-run the same backtest at 5bps, 10bps, 20bps,
+      and 50bps and report all four. If the edge disappears by 20bps, that's the
+      headline finding, not a footnote
+- [ ] Track and output: monthly returns, two-sided turnover, positions over time
+- [ ] The trials-log append lives INSIDE the backtest engine function (per
+      CLAUDE.md), writing lookback, skip, bucket size, cost bps, date range, and
+      resulting in-sample Sharpe to `research/trials_log.csv` on every run —
+      every run, not just the ones that looked good. Include a boolean column
+      `is_signal_trial`: cost-grid re-runs of an identical signal configuration
+      are marked False, because varying the cost assumption is not a search over
+      signal parameters and should not inflate the trial count in Phase 5's DSR
+
+**Definition of done:** `notebooks/03_backtest.ipynb` produces an in-sample return
+series with and without costs, side by side, across the full cost-sensitivity grid,
+and `research/trials_log.csv` has one row per configuration actually run so far,
+with `is_signal_trial` correctly set.
+
+---
+
+## Phase 4 — Core validation
+**Goal:** an honest answer to "does this hold up on unseen data," not a flattering
+one.
+
+- [ ] Confirm the out-of-sample split date frozen in Phase 1 was respected: grep
+      the notebooks and `trials_log.csv` date ranges to verify nothing has
+      touched the out-of-sample window yet. If anything has, say so in the
+      write-up — an honest "the OOS window was contaminated by X" beats a quiet
+      pretense that it wasn't
+- [ ] State exactly what's frozen — lookback, skip, bucket size, cost assumption,
+      rebalance timing — all chosen on in-sample data only
+- [ ] Run the out-of-sample period exactly once, with parameters already frozen
+- [ ] Compute Sharpe ratio, max drawdown, win rate — both in- and out-of-sample —
+      using the risk-free rate pinned in CLAUDE.md (the Ken French RF series)
+- [ ] Compare against buy-and-hold benchmark on the same universe/period
+- [ ] Acknowledge statistical power up front: an out-of-sample window of a few
+      years is only ~36-90 monthly observations depending on the split, and the
+      Phase 5 confidence interval on its Sharpe will be wide. That's a property
+      of the data, not a flaw in the method — but it gets said explicitly in the
+      write-up, not discovered with surprise in Phase 5. (This is also the
+      reason Phase 1 pulls maximum history rather than 10 years.)
+- [ ] Re-read `backtest.py` and `signal.py` specifically hunting for lookahead
+      bias — check every `.shift()`, every rolling window boundary, the
+      rank-vs-entry timing from Phase 3, and the adjusted-field consistency
+      from Phase 1
+- [ ] Before checking this phase done: "consult the advisor before you continue" —
+      a second, stronger read specifically for lookahead bias is worth more here
+      than anywhere else in the project
+- [ ] Write down, explicitly: survivorship bias exposure, regime dependency (does
+      the out-of-sample window include a market-decline-then-rebound period,
+      which Phase 2's literature notes flag as exactly when momentum is most
+      fragile?), and capacity (would this break down past some AUM, even
+      hypothetically)
+
+**Definition of done:** a results table (in-sample vs out-of-sample vs benchmark)
+plus a written paragraph on each of the three bias/limitation checks above — actual
+sentences, not just a checked box.
+
+---
+
+## Phase 5 — Statistical rigor
+**Goal:** find out whether the result is actually real, or just one of many things
+that were tried. This is the phase most retail backtests skip, and skipping it is
+exactly how "found edge" turns into "found noise."
+
+- [ ] **Factor benchmark**: pull the actual published momentum factor (UMD/MOM)
+      monthly returns from the Ken French Data Library (directly, or via the
+      `getFamaFrenchFactors` package) and compare the strategy against it
+      directly — not just against buy-and-hold. Use the RF series from the same
+      file for all excess-return calculations, so Sharpe and regression use one
+      consistent risk-free rate
+- [ ] **Factor regression**: regress the strategy's excess returns on the
+      Fama-French 5 factors *plus* the momentum factor itself (a 6-factor/
+      Carhart-style regression), using Newey-West HAC standard errors
+      (`statsmodels`, `cov_type="HAC"`), since monthly strategy returns are
+      autocorrelated and plain OLS standard errors overstate significance.
+      Report alpha, its t-stat, and R². If alpha shrinks to near-zero once the
+      momentum factor is included, the honest conclusion is "this replicates
+      known momentum," not "this found something new" — that is still a
+      legitimate, reportable result, not a failure
+- [ ] If the chosen universe is WIG20 (Phase 1): note explicitly that Ken
+      French's factors are US/developed-market factors AND that strategy
+      returns are PLN against USD-denominated factors and risk-free rate, so
+      this regression is a directional sanity check, not a precise attribution.
+      If the universe is the US sector ETFs, neither caveat applies and the
+      regression is a clean test
+- [ ] **Deflated Sharpe Ratio**: using `research/trials_log.csv` from Phase 3,
+      estimate how many effectively independent configurations were tried and
+      compute the deflated Sharpe ratio (Bailey & López de Prado, 2014) on the
+      in-sample result. Count only rows with `is_signal_trial = True` — the
+      cost-grid re-runs vary an assumption, not the signal, and inflating the
+      trial count with them would make the DSR misleadingly harsh in a way
+      that's just as dishonest as making it misleadingly kind
+- [ ] **Block-bootstrap confidence interval**: resample the out-of-sample monthly
+      returns (~1,000 draws) and report a confidence interval on the Sharpe
+      ratio, not just the point estimate — using a BLOCK bootstrap (circular or
+      stationary, block length of a few months), not an IID bootstrap. The
+      whole reason the factor regression uses HAC errors is that monthly returns
+      are autocorrelated; an IID bootstrap ignores exactly that autocorrelation
+      and understates the CI width. The two choices must be consistent. Fixed
+      seed per CLAUDE.md
+- [ ] **Independent cross-check**: compute Sharpe, max drawdown, and win rate a
+      second way using `quantstats` on the same return series produced by
+      `metrics.py`. If they disagree, there is a bug — find it before trusting
+      either number
+- [ ] *(Optional, not required for v1)* Walk-forward re-validation: re-run the
+      already-frozen strategy (no re-tuning) across several rolling windows
+      instead of the single static split, to see whether performance is stable
+      across time rather than a single lucky or unlucky period. Combinatorial
+      Purged Cross-Validation is the more rigorous version of this same idea,
+      but full CPCV is disproportionate complexity for a project this size —
+      walk-forward on frozen parameters is the pragmatic middle ground if
+      pursued at all
+
+- [ ] Before writing up results: "consult the advisor before you continue" on the
+      Deflated Sharpe Ratio and factor-regression setup specifically — these are
+      the two calculations in the whole project where a subtle statistical
+      mistake is both easiest to make and hardest to notice by re-reading your
+      own code
+
+**Definition of done:** a written statistics section with the factor regression
+table (alpha, t-stat, R²), the deflated Sharpe ratio and what it implies about the
+number of trials run, the block-bootstrap confidence interval (with the block
+choice stated), and confirmation that the independent cross-check matched.
+
+---
+
+## Phase 6 — Write-up
+**Goal:** a repo a stranger — or an admissions committee, or a future employer —
+could read and trust.
+
+- [ ] `README.md`: hypothesis, method, results (including the Phase 5 statistical
+      rigor section, not just Sharpe/drawdown), and an explicit limitations
+      section — lookahead, survivorship, regime dependency, capacity, AND the
+      statistical power of the out-of-sample window. This section is what makes
+      it credible, not the returns
+- [ ] Reproducibility statement in the README: exact-pinned `requirements.txt`,
+      fixed seeds, and cached-data instructions, so "reproduce" means the same
+      numbers, not similar ones
+- [ ] Clean up notebooks so each runs top to bottom with no manual intervention
+- [ ] Optional: a short blog-post version of the same content for a wider audience
+
+**Definition of done:** everything in the "Definition of done (whole project)"
+section of `CLAUDE.md` is satisfied.
+
+---
+
+## Future extensions (explicitly out of scope for v1 — don't build these yet)
+- **NLP sentiment signal** from filings/news as an additional factor. If pursued:
+  an LLM used to score historical text is itself a look-ahead-bias risk — the
+  model may already "know" what happened after the news date from its own
+  training data, which silently inflates the backtest. Verify the model's
+  training cutoff predates the earliest scored date, or treat any such signal's
+  backtest results as unreliable by default. This is an active, current research
+  problem, not a hypothetical concern
+- **Small-cap/illiquid factor variant** — a capacity advantage retail actually has
+  over funds, worth exploring once v1 is solid
+- **The 11-ETF modern universe** (adding XLRE/XLC with explicit entry-date
+  handling) as a robustness check against the original-9 result — only after v1
+
+Park ideas here instead of letting them creep into v1 scope. Revisit only after
+Phase 6 is fully done.
