@@ -422,19 +422,51 @@ choice stated), and confirmation that the independent cross-check matched.
 **Goal:** a repo a stranger — or an admissions committee, or a future employer —
 could read and trust.
 
-- [ ] `README.md`: hypothesis, method, results (including the Phase 5 statistical
+- [x] `README.md`: hypothesis, method, results (including the Phase 5 statistical
       rigor section, not just Sharpe/drawdown), and an explicit limitations
       section — lookahead, survivorship, regime dependency, capacity, AND the
       statistical power of the out-of-sample window. This section is what makes
       it credible, not the returns
-- [ ] Reproducibility statement in the README: exact-pinned `requirements.txt`,
+- [x] Reproducibility statement in the README: exact-pinned `requirements.txt`,
       fixed seeds, and cached-data instructions, so "reproduce" means the same
       numbers, not similar ones
-- [ ] Clean up notebooks so each runs top to bottom with no manual intervention
+- [x] Clean up notebooks so each runs top to bottom with no manual intervention
 - [ ] Optional: a short blog-post version of the same content for a wider audience
+      (not attempted — optional per DoD)
 
 **Definition of done:** everything in the "Definition of done (whole project)"
 section of `CLAUDE.md` is satisfied.
+
+**Phase 6 notes (2026-07-11):** all four notebooks (`01_data` → `04_results`)
+were executed fresh, top to bottom, in order, with a clean `pip install -r
+requirements.txt` venv — this is what "runs top to bottom, unmodified" was
+actually verified against, not assumed. Two genuine bugs surfaced only by this
+full reproduction (both were latent for anyone re-running the repo, not
+artifacts of this session's environment): `research/trials_log.csv` is a
+shared, append-only file the engine writes to on every phase's every run, and
+two notebooks had assertions that silently assumed they were the *only* thing
+ever appending to it. (1) `03_backtest.ipynb`'s trials-log guard asserted every
+row in the *entire* file had `end_date <= IN_SAMPLE_END` — true before Phase 4
+existed, false forever after, since Phase 4 legitimately appends a later
+full-history confirmatory row. Fixed to scope the check to this run's own
+appended grid rows only, mirroring the fix `04_results.ipynb`'s own Step-1
+guard already used for the identical class of bug (noted in the Phase 5 entry
+above). (2) `04_results.ipynb`'s Phase-3-reproduction check asserted exactly
+one prior 10bps in-sample log row existed to compare against — true only on a
+repo's first-ever execution of `03_backtest.ipynb`; every subsequent
+legitimate re-run adds a duplicate. Fixed to compare against the most recent
+matching row instead of asserting uniqueness. Both fixes preserve every
+existing safety property (lookahead/contamination is still caught; only the
+false "notebook has run exactly once, ever" assumption was removed) and both
+are recorded here rather than only in the diff, since a stranger re-running
+this repo in a year would hit the same two failures without this context.
+Re-running after the fixes reproduced every Phase 5 statistic in this
+ROADMAP's own notes exactly (alpha t-stat -1.4643, R²=0.7893, DSR=0.9278,
+bootstrap CI [0.1587, 1.3992], quantstats cross-check matched) — the frozen
+in-sample numbers are bit-for-bit stable; only out-of-sample-window-dependent
+numbers would shift on a much later re-pull, as disclosed in the README's
+reproducibility section. `pytest` (75 tests) and `ruff check .` both clean
+throughout.
 
 ---
 
