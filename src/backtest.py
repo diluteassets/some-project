@@ -70,9 +70,12 @@ from src import metrics
 from src.data import IN_SAMPLE_END
 from src.signal import LOOKBACK_MONTHS, N_BUCKETS, SKIP_MONTHS, build_signal
 
-# Flipped to True exactly once, in Phase 4, with all parameters already frozen.
-# Phases 2-3 must never touch this.
-OOS_UNLOCKED = False
+# Flipped to True exactly once, HERE, in Phase 4, with all parameters already
+# frozen on in-sample data (lookback/skip/buckets in signal.py, long-only
+# equal-weight and the 10bps base cost in this module, the split date in
+# data.py). The full-history run in notebooks/04_results.ipynb is the first and
+# only unfreezing event; nothing may be re-tuned after this flip.
+OOS_UNLOCKED = True
 
 TRIALS_LOG_PATH = Path(__file__).resolve().parents[1] / "research" / "trials_log.csv"
 
@@ -90,7 +93,7 @@ _TRIALS_LOG_COLUMNS = [
     "is_signal_trial",
 ]
 
-# The four columns that define a SIGNAL configuration. cost_bps is deliberately
+# The columns that define a SIGNAL configuration. cost_bps is deliberately
 # absent: two runs differing only in cost assumption are the same signal trial.
 _SIGNAL_KEY = ["lookback_months", "skip_months", "n_buckets", "start_date", "end_date"]
 

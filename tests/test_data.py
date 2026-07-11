@@ -99,6 +99,48 @@ def test_adjustment_applied_detects_unadjusted_series():
     assert not ok, detail
 
 
+# ---------------------------------------------------------------------------
+# Ken French RF alignment (Phase 4) — rf injected, no network
+# ---------------------------------------------------------------------------
+
+
+def make_rf(last: str = "2026-05") -> pd.Series:
+    idx = pd.period_range("2017-01", last, freq="M")
+    return pd.Series(0.003, index=idx)
+
+
+def test_rf_exact_coverage_fills_nothing():
+    months = pd.period_range("2018-01", "2026-05", freq="M")
+    aligned, n_filled = data.ff_rf_for_months(months, rf=make_rf())
+    assert n_filled == 0
+    assert len(aligned) == len(months)
+    assert (aligned == 0.003).all()
+
+
+def test_rf_trailing_lag_is_forward_filled_and_counted():
+    # Strategy runs to 2026-06 but the published file stops at 2026-05.
+    months = pd.period_range("2018-01", "2026-07", freq="M")
+    rf = make_rf("2026-05")
+    rf.iloc[-1] = 0.0042  # last published value is what must be carried forward
+    aligned, n_filled = data.ff_rf_for_months(months, rf=rf)
+    assert n_filled == 2
+    assert aligned.loc[pd.Period("2026-06", "M")] == pytest.approx(0.0042)
+    assert aligned.loc[pd.Period("2026-07", "M")] == pytest.approx(0.0042)
+
+
+def test_rf_interior_gap_raises():
+    rf = make_rf().drop(pd.Period("2020-03", "M"))  # hole inside the series
+    months = pd.period_range("2019-01", "2021-01", freq="M")
+    with pytest.raises(ValueError, match="broken factor file"):
+        data.ff_rf_for_months(months, rf=rf)
+
+
+def test_rf_missing_history_raises():
+    months = pd.period_range("2015-01", "2018-01", freq="M")  # before rf starts
+    with pytest.raises(ValueError, match="start of the strategy window"):
+        data.ff_rf_for_months(months, rf=make_rf())
+
+
 def test_split_dates_are_frozen_and_consistent():
     # The split is a constant, not a computation — guard against accidental edits.
     assert data.OOS_START == "2018-01-01"
