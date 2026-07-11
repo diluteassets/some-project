@@ -147,28 +147,28 @@ timing leakage between signal and execution.
 one "just to see" full-history backtest here burns the out-of-sample period and
 invalidates Phase 4's headline claim — this is now a non-negotiable in CLAUDE.md.
 
-- [ ] Build the rebalance loop by hand (pandas/numpy) — no backtesting library
+- [x] Build the rebalance loop by hand (pandas/numpy) — no backtesting library
       for this core piece. The engine takes a date range and must be physically
       incapable of reading past the in-sample end date until Phase 4 unfreezes it
-- [ ] Decide and document: long-only or long/short. Long-only is simpler, more
+- [x] Decide and document: long-only or long/short. Long-only is simpler, more
       realistic for a retail-scale writeup, *and* structurally avoids most of the
       momentum-crash risk documented in Phase 2 — record both reasons
-- [ ] Weighting within the bucket: equal-weight (pinned in CLAUDE.md) — document
+- [x] Weighting within the bucket: equal-weight (pinned in CLAUDE.md) — document
       in code comments
-- [ ] Rank using month-T close; enter positions at the T+1 open (or next available
+- [x] Rank using month-T close; enter positions at the T+1 open (or next available
       price) — never the same close used to rank. Comment this explicitly in code
       so a future reader doesn't "fix" it into a lookahead bug. Both prices must
       come from the consistently-adjusted panel from Phase 1
-- [ ] Apply transaction costs using the pinned convention in CLAUDE.md:
+- [x] Apply transaction costs using the pinned convention in CLAUDE.md:
       cost_bps × Σ|Δweight| per rebalance (two-sided traded volume) — flat 10bps
       to start. If the universe is WIG20, treat 10bps as optimistic for WSE
       spreads and expect the realistic base case to sit nearer the 50bps grid
       point than the 10bps one — plan the write-up's framing accordingly
-- [ ] **Cost sensitivity grid**: re-run the same backtest at 5bps, 10bps, 20bps,
+- [x] **Cost sensitivity grid**: re-run the same backtest at 5bps, 10bps, 20bps,
       and 50bps and report all four. If the edge disappears by 20bps, that's the
       headline finding, not a footnote
-- [ ] Track and output: monthly returns, two-sided turnover, positions over time
-- [ ] The trials-log append lives INSIDE the backtest engine function (per
+- [x] Track and output: monthly returns, two-sided turnover, positions over time
+- [x] The trials-log append lives INSIDE the backtest engine function (per
       CLAUDE.md), writing lookback, skip, bucket size, cost bps, date range, and
       resulting in-sample Sharpe to `research/trials_log.csv` on every run —
       every run, not just the ones that looked good. Include a boolean column
@@ -180,6 +180,20 @@ invalidates Phase 4's headline claim — this is now a non-negotiable in CLAUDE.
 series with and without costs, side by side, across the full cost-sensitivity grid,
 and `research/trials_log.csv` has one row per configuration actually run so far,
 with `is_signal_trial` correctly set.
+
+**Phase 3 notes (2026-07-11):** long-only, both reasons recorded in
+`src/backtest.py`'s module docstring (retail realism + Daniel-Moskowitz crash risk
+in the short leg). The freeze guard both *refuses* (ValueError) any window ending
+past 2017-12-31 and re-slices the panel regardless, gated by an `OOS_UNLOCKED`
+flag Phase 4 flips in source. `is_signal_trial` is set by the engine itself (a
+run is a trial iff its signal config — lookback/skip/buckets/window — hasn't been
+logged before), so a caller can't mis-tag cost-grid re-runs. Judgment call: the
+final holding period marks to the last in-sample close (2017-12-29) instead of
+the first OOS open, so no price past the freeze is ever needed — one open-vs-close
+day out of 216 months. Trials-log Sharpes are labelled `sharpe_net_rf0` because
+the Ken French RF series only enters in Phases 4-5. In-sample result: net Sharpe
+(rf=0) 0.48/0.46/0.42/0.31 at 5/10/20/50 bps on ~5.7×/yr two-sided turnover — the
+edge survives 20 bps; cost drag is a finding, not the headline.
 
 ---
 
