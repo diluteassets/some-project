@@ -256,9 +256,10 @@ more powerful out-of-sample window without touching a single frozen parameter.
 ## Reproducibility
 
 - **Exact-pinned dependencies** in [`requirements.txt`](requirements.txt)
-  (`pip install -r requirements.txt`) — pandas, numpy, yfinance, matplotlib,
-  pytest, ruff, black, jupyter, statsmodels, quantstats,
-  getFamaFrenchFactors, scipy, all pinned with `==`, recorded from the
+  (`pip install -r requirements.txt`) — pandas, numpy, yfinance, curl_cffi
+  (yfinance's TLS-impersonation backend, imported directly by
+  `src/data.py:_download`), matplotlib, pytest, ruff, black, jupyter,
+  statsmodels, quantstats, scipy, all pinned with `==`, recorded from the
   actually-installed environment. yfinance in particular breaks between
   versions; do not loosen these pins. Verified on Python 3.11.15.
 - **Fixed, named seed** for every stochastic procedure: `metrics.BOOTSTRAP_SEED
