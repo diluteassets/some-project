@@ -24,6 +24,23 @@ def test_annualized_sharpe_degenerate_inputs_are_nan():
     assert np.isnan(metrics.annualized_sharpe(pd.Series([0.02, 0.02, 0.02])))
 
 
+def test_annualized_sharpe_rf_series_aligned_index_matches_scalar():
+    idx = pd.period_range("2020-01", periods=3, freq="M")
+    r = pd.Series([0.01, 0.02, 0.03], index=idx)
+    rf = pd.Series([0.01, 0.01, 0.01], index=idx)
+    assert metrics.annualized_sharpe(r, rf) == pytest.approx(np.sqrt(12.0))
+
+
+def test_annualized_sharpe_rf_series_misaligned_index_raises():
+    # A misaligned rf Series must not silently auto-align on the index union
+    # and drop non-overlapping months — it must raise, the same way
+    # factor_regression and the paired bootstrap do on index mismatch.
+    r = pd.Series([0.01, 0.02, 0.03], index=pd.period_range("2020-01", periods=3, freq="M"))
+    rf = pd.Series([0.01, 0.01, 0.01], index=pd.period_range("2020-02", periods=3, freq="M"))
+    with pytest.raises(ValueError, match="identical index"):
+        metrics.annualized_sharpe(r, rf)
+
+
 def test_win_rate_hand_computed():
     # 3 positive months out of 5 (zero is NOT a win) -> 0.6
     r = pd.Series([0.02, -0.01, 0.00, 0.03, 0.01])

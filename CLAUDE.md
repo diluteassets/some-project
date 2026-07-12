@@ -126,8 +126,10 @@ for the Sharpe ratio being high.
 ├── CLAUDE.md
 ├── ROADMAP.md
 ├── README.md              # written last, in Phase 6
-├── pyproject.toml
-├── requirements.txt       # exact-pinned versions
+├── pyproject.toml         # also declares [build-system]/[tool.setuptools] (pip install -e .)
+├── requirements.txt       # exact-pinned runtime deps
+├── requirements-dev.txt   # exact-pinned dev-only tooling (ruff, black, jupyter)
+├── .github/workflows/ci.yml  # pytest + ruff on every push/PR
 ├── data/                  # gitignored — cached price + factor pulls
 │   └── raw/
 ├── research/

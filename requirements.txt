@@ -1,15 +1,16 @@
-# Exact-pinned direct dependencies, recorded from the actually-installed
-# environment (pip freeze filtered to direct deps) — see CLAUDE.md.
+# Exact-pinned direct RUNTIME dependencies, recorded from the actually-installed
+# environment (pip freeze filtered to direct deps) — see CLAUDE.md. Everything
+# src/ imports, or that a notebook needs to reproduce a reported number, lives
+# here. Dev-only tooling (lint/format/notebook runner) is in
+# requirements-dev.txt instead, so `pip install -r requirements.txt` alone is
+# enough to import src/ and reproduce the reported statistics.
 # yfinance in particular breaks between versions; do not loosen these pins.
-black==26.5.1
 curl_cffi==0.15.0
-jupyter==1.1.1
 matplotlib==3.11.0
 numpy==2.4.6
 pandas==3.0.3
 pytest==9.1.1
 quantstats==0.0.81
-ruff==0.15.21
 scipy==1.17.1
 statsmodels==0.14.6
 yfinance==1.5.1

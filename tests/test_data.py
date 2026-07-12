@@ -58,6 +58,21 @@ def test_negative_price_fails():
     assert not report["positive_prices"][0]
 
 
+def test_build_panel_trims_to_common_end():
+    # Mixed-age caches: AAA refreshed today, BBB stale by 3 trading days. Without
+    # trimming to the common end, BBB's tail would be NaN rather than absent.
+    fields = ("Open", "High", "Low", "Close", "Volume")
+    idx_long = pd.bdate_range("2015-01-05", periods=20)
+    idx_short = idx_long[:-3]
+    frames = {
+        "AAA": pd.DataFrame({f: pd.Series(10.0, index=idx_long) for f in fields}),
+        "BBB": pd.DataFrame({f: pd.Series(20.0, index=idx_short) for f in fields}),
+    }
+    panel = data.build_panel(frames)
+    assert panel.index.max() == idx_short[-1]
+    assert panel.isna().sum().sum() == 0
+
+
 def test_missing_ticker_day_fails():
     panel = make_panel()
     panel.iloc[10, panel.columns.get_loc(("Close", "AAA"))] = np.nan
@@ -233,6 +248,26 @@ def test_fetch_carhart6_factors_rf_mismatch_raises(monkeypatch):
     monkeypatch.setattr(data, "fetch_momentum_factor", lambda force_refresh=False: mom)
     with pytest.raises(RuntimeError, match="factor files inconsistent"):
         data.fetch_carhart6_factors()
+
+
+def test_download_chains_last_exception_on_failure(monkeypatch):
+    # Every TLS-impersonation profile fails with a REAL error (e.g. a ticker
+    # typo yfinance rejects outright) -- the caller must be able to see that
+    # error, not just "all TLS profiles tried", or a typo looks identical to a
+    # proxy resetting every connection.
+    import yfinance as yf
+
+    data._working_profile = None  # do not let a prior test's success bias profile order
+    errors = iter([ValueError("boom-1"), ValueError("boom-2"), ValueError("boom-3")])
+
+    def fake_download(*args, **kwargs):
+        raise next(errors)
+
+    monkeypatch.setattr(yf, "download", fake_download)
+    with pytest.raises(RuntimeError, match="all TLS profiles tried") as excinfo:
+        data._download("BADTICKER")
+    assert isinstance(excinfo.value.__cause__, ValueError)
+    assert str(excinfo.value.__cause__) == "boom-3"  # the LAST profile's exception
 
 
 def test_fetch_carhart6_factors_combines_sources(monkeypatch):

@@ -93,7 +93,14 @@ _working_profile: str | None = None  # remembered after the first success
 
 
 def _download(ticker: str, **kwargs) -> pd.DataFrame:
-    """yf.download with TLS-impersonation fallback; raises if all profiles fail."""
+    """yf.download with TLS-impersonation fallback; raises if all profiles fail.
+
+    Keeps the LAST profile's exception and chains it onto the final failure
+    (``raise ... from last_exc``) rather than swallowing it: without the
+    chain, a real error (e.g. a typo'd ticker yfinance rejects outright) is
+    indistinguishable from "every TLS profile was reset by a proxy," which
+    made the actual cause invisible at the traceback.
+    """
     global _working_profile
     import yfinance as yf
     from curl_cffi import requests as curl_requests
@@ -102,16 +109,20 @@ def _download(ticker: str, **kwargs) -> pd.DataFrame:
     if _working_profile in profiles:
         profiles.remove(_working_profile)
         profiles.insert(0, _working_profile)
+    last_exc: Exception | None = None
     for profile in profiles:
         session = curl_requests.Session(impersonate=profile)
         try:
             df = yf.download(ticker, interval="1d", progress=False, session=session, **kwargs)
-        except Exception:
+        except Exception as exc:
+            last_exc = exc
             continue
         if df is not None and not df.empty:
             _working_profile = profile
             return df
-    raise RuntimeError(f"yfinance returned no data for {ticker} (all TLS profiles tried)")
+    raise RuntimeError(
+        f"yfinance returned no data for {ticker} (all TLS profiles tried)"
+    ) from last_exc
 
 
 def _fetch_one(ticker: str) -> pd.DataFrame:
@@ -155,11 +166,17 @@ def build_panel(prices: dict[str, pd.DataFrame]) -> pd.DataFrame:
 
     The panel starts at the latest first-valid date across tickers (all nine
     SPDRs share the same December 1998 start, so in practice this trims nothing
-    or a day or two) and must be a complete rectangle from there on.
+    or a day or two) and ENDS at the earliest last-valid date across tickers,
+    so the result is a complete rectangle on both edges. Without the end trim,
+    caches refreshed on different days (e.g. one ticker force-refreshed today,
+    the rest last week) would silently produce NaN tails past the stalest
+    ticker's last date — exactly the mixed-age-cache scenario this trim exists
+    to prevent, rather than leaving it for the downstream quality gate to catch.
     """
     common_start = max(df.index.min() for df in prices.values())
+    common_end = min(df.index.max() for df in prices.values())
     panel = pd.concat(
-        {t: df.loc[common_start:] for t, df in prices.items()},
+        {t: df.loc[common_start:common_end] for t, df in prices.items()},
         axis=1,
         names=["Ticker", "Field"],
     )
