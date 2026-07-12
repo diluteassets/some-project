@@ -89,7 +89,7 @@ not the headline risk.
 
 ### Statistical rigor (Phase 5 — the section that makes this credible)
 
-Point estimates alone are not sufficient. Four independent checks were run
+Point estimates alone are not sufficient. Five independent checks were run
 against the in-sample and out-of-sample results:
 
 **1. Factor regression** — in-sample monthly excess returns regressed on the
@@ -166,31 +166,72 @@ The buy-and-hold out-of-sample Sharpe (0.6473) sits comfortably inside this
 interval — confirming, via a method that respects the return series' actual
 autocorrelation rather than assuming none, that **the out-of-sample window
 cannot statistically distinguish the strategy from simply holding the
-universe.**
+universe.** (This is a MARGINAL comparison — one series' CI against the
+other's point estimate — and check 5 below shows it understates how precisely
+the comparison is actually known, because it ignores the correlation between
+the two series.)
 
 **4. Independent cross-check** — Sharpe, max drawdown, and win rate recomputed
-with `quantstats` on the identical net-of-cost, net-of-RF return series used by
-`src/metrics.py`:
+with `quantstats` on the identical return series used by `src/metrics.py`:
+Sharpe on excess-of-RF returns (the pinned convention), max drawdown and win
+rate on the same raw net returns the headline table above reports:
 
 | Window | Metric | `metrics.py` | `quantstats` |
 |---|---|---|---|
 | In-sample | Sharpe (excess RF) | 0.3548 | 0.3548 |
-| In-sample | Max drawdown | -0.4156 | -0.4156 |
-| In-sample | Win rate | 0.6204 | 0.6204 |
+| In-sample | Max drawdown (net) | -0.4111 | -0.4111 |
+| In-sample | Win rate (net) | 0.6296 | 0.6296 |
 | Out-of-sample | Sharpe (excess RF) | 0.7452 | 0.7452 |
-| Out-of-sample | Max drawdown | -0.1928 | -0.1928 |
-| Out-of-sample | Win rate | 0.6373 | 0.6373 |
+| Out-of-sample | Max drawdown (net) | -0.1896 | -0.1896 |
+| Out-of-sample | Win rate (net) | 0.6667 | 0.6667 |
 
-Both methods agree exactly — no discrepancy to debug.
+Both methods agree exactly — no discrepancy to debug. (An earlier version of
+this table cross-checked max drawdown and win rate on RF-subtracted excess
+returns instead of raw net returns — a nonstandard quantity that produced
+different numbers from the headline table above it, e.g. -41.56% vs -41.11% IS
+max drawdown, without reconciling the two. Fixed post-review: both tables now
+report the same raw-net convention for drawdown and win rate, matching
+standard usage; only Sharpe uses excess-of-RF returns, per CLAUDE.md's one
+pinned risk-free convention.)
+
+**5. Paired block-bootstrap Sharpe-difference test** — check 3 tests whether
+the strategy's own Sharpe is distinguishable from zero, then compares
+buy-and-hold's Sharpe *point estimate* against that interval. That is a weaker
+test than it looks: the strategy and buy-and-hold hold the same nine sectors,
+so their monthly returns are strongly correlated (OOS excess-return
+correlation: **0.907**), and comparing two separate marginal intervals throws
+away that correlation — the same reason a paired t-test beats an unpaired one
+on correlated samples. `metrics.paired_block_bootstrap_sharpe_diff` resamples
+both series together, using identical block start positions on every draw, so
+each draw's Sharpe difference preserves their real co-movement:
+
+| Window | Point estimate (momentum − buy&hold) | 95% CI | P(momentum > buy&hold) |
+|---|---|---|---|
+| In-sample | -0.0645 | [-0.2789, 0.1376] | 0.294 |
+| Out-of-sample | 0.0980 | [-0.1821, 0.3607] | 0.739 |
+
+The paired OOS interval is roughly half the width the marginal comparison in
+check 3 implied, and leans toward the strategy (74% of draws favor momentum) —
+but it still contains zero, so **the out-of-sample window still cannot reject
+"no difference" at 95%.** This sharpens the verdict rather than overturning
+it: the paired test rules out large differences in either direction more
+precisely than the marginal comparison could, and what's left is consistent
+with a small, uncertain edge this sample size cannot confirm. In-sample, the
+same test confirms the headline finding that the strategy did not beat
+buy-and-hold, again without reaching significance in either direction.
 
 **Combined verdict, stated plainly:** the strategy's positive Sharpe ratio is
 statistically real (DSR 92.8%, a single pre-registered trial, nothing to
 correct for from an in-project search) but **not novel** — it is explained
 almost entirely by market beta and known momentum/profitability factor
 exposure (zero alpha, p = 0.14). The out-of-sample Sharpe remains statistically
-indistinguishable from buy-and-hold at this sample size. Long-only 12-1 sector
+indistinguishable from buy-and-hold at this sample size — now checked directly
+with a paired test that exploits the two series' correlation rather than
+comparing marginal intervals, and still inconclusive, though leaning positive
+(74% of paired bootstrap draws favor the strategy). Long-only 12-1 sector
 momentum on the nine original SPDRs behaves like a diversified,
-momentum-tilted market exposure, **not an independent source of edge.**
+momentum-tilted market exposure, **not a demonstrated independent source of
+edge.**
 
 ## Limitations
 
@@ -246,12 +287,17 @@ the binding constraint on how confidently anything above can be claimed. The
 IID approximation (Lo 2002) alone puts the out-of-sample Sharpe's 95% CI at
 roughly [0.07, 1.43] — spanning more than a full Sharpe unit — and the
 autocorrelation-respecting block bootstrap gives [0.1587, 1.3992], which
-comfortably contains the buy-and-hold benchmark. This is a property of the
-data, not a flaw in the method: it is precisely why Phase 1 pulled the maximum
-available history (1998-12-22 onward) rather than a round 10 years — every
-extra year is 12 more monthly observations, and there was no other way to get
-them. A future re-run with more elapsed calendar time will have a longer,
-more powerful out-of-sample window without touching a single frozen parameter.
+comfortably contains the buy-and-hold benchmark. Pairing the resample against
+buy-and-hold directly (statistics section, check 5) roughly halves that width
+by exploiting the ~0.9 correlation between the two series, but the tighter
+interval, [-0.18, 0.36] on the Sharpe difference, still contains zero — more
+power changed the precision of the conclusion, not the conclusion itself. This
+is a property of the data, not a flaw in the method: it is precisely why Phase
+1 pulled the maximum available history (1998-12-22 onward) rather than a round
+10 years — every extra year is 12 more monthly observations, and there was no
+other way to get them. A future re-run with more elapsed calendar time will
+have a longer, more powerful out-of-sample window without touching a single
+frozen parameter.
 
 ## Reproducibility
 
@@ -289,7 +335,7 @@ more powerful out-of-sample window without touching a single frozen parameter.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-pytest                    # 75 tests
+pytest                    # 80 tests
 ruff check .              # lint
 jupyter nbconvert --to notebook --execute --inplace notebooks/01_data.ipynb
 jupyter nbconvert --to notebook --execute --inplace notebooks/02_signal.ipynb
