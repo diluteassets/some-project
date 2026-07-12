@@ -295,6 +295,22 @@ class BootstrapSharpeResult:
     draws: np.ndarray  # the full bootstrap distribution, for plotting/diagnostics
 
 
+def _circular_block_draw(
+    n: int, block_length: int, n_blocks: int, rng: np.random.Generator
+) -> np.ndarray:
+    """One circular-block-bootstrap resample of positional indices into [0, n).
+
+    Shared by ``block_bootstrap_sharpe_ci`` and
+    ``paired_block_bootstrap_sharpe_diff`` so both draw from the exact same
+    resampling scheme — required for the paired function, where two series
+    must be resampled with the SAME block starts on each draw to preserve
+    their joint (correlated) structure, not just resampled independently.
+    """
+    starts = rng.integers(0, n, size=n_blocks)
+    idx = (starts[:, None] + np.arange(block_length)[None, :]) % n  # circular wrap
+    return idx.ravel()[:n]
+
+
 def block_bootstrap_sharpe_ci(
     returns: pd.Series,
     block_length: int = DEFAULT_BLOCK_LENGTH,
@@ -336,9 +352,8 @@ def block_bootstrap_sharpe_ci(
 
     draws = np.empty(n_draws)
     for i in range(n_draws):
-        starts = rng.integers(0, n, size=n_blocks)
-        idx = (starts[:, None] + np.arange(block_length)[None, :]) % n  # circular wrap
-        sample = values[idx.ravel()[:n]]
+        idx = _circular_block_draw(n, block_length, n_blocks, rng)
+        sample = values[idx]
         sd = sample.std(ddof=1)
         draws[i] = np.nan if sd == 0.0 else sample.mean() / sd * np.sqrt(periods_per_year)
 
@@ -354,6 +369,109 @@ def block_bootstrap_sharpe_ci(
         ci_low=float(lo),
         ci_high=float(hi),
         ci_level=ci_level,
+        n_draws=len(valid),
+        block_length=block_length,
+        seed=seed,
+        draws=valid,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Post-review addition — paired block bootstrap on a SHARPE DIFFERENCE
+# ---------------------------------------------------------------------------
+#
+# ``block_bootstrap_sharpe_ci`` above answers "is this series' Sharpe
+# distinguishable from zero." Comparing two such CIs (or a CI against a second
+# series' point estimate) to ask "is A distinguishable from B" is a different,
+# weaker test: whenever A and B are correlated -- as a momentum strategy and
+# a buy-and-hold benchmark on the same underlying universe generally are --
+# their MARGINAL Sharpe CIs overlap far more often than the paired DIFFERENCE
+# actually varies, understating how precisely the comparison is known. The
+# fix is to resample A and B TOGETHER, using the same block start positions
+# on every draw (via ``_circular_block_draw``), so each draw's difference
+# preserves whatever correlation the two series actually share -- this is the
+# same logic as a paired t-test versus an unpaired one, extended to a
+# block-bootstrap Sharpe-ratio setting.
+
+
+@dataclass(frozen=True)
+class PairedBootstrapDiffResult:
+    """Paired circular-block-bootstrap CI on an annualized Sharpe DIFFERENCE."""
+
+    point_estimate: float  # Sharpe(a) - Sharpe(b) on the actual data
+    ci_low: float
+    ci_high: float
+    ci_level: float
+    prob_a_greater: float  # fraction of draws with Sharpe(a) > Sharpe(b)
+    n_draws: int
+    block_length: int
+    seed: int
+    draws: np.ndarray
+
+
+def paired_block_bootstrap_sharpe_diff(
+    returns_a: pd.Series,
+    returns_b: pd.Series,
+    block_length: int = DEFAULT_BLOCK_LENGTH,
+    n_draws: int = 1000,
+    ci_level: float = 0.95,
+    seed: int = BOOTSTRAP_SEED,
+    periods_per_year: int = PERIODS_PER_YEAR,
+) -> PairedBootstrapDiffResult:
+    """Paired circular block bootstrap CI on Sharpe(``returns_a``) minus
+    Sharpe(``returns_b``) -- e.g. strategy minus benchmark, both as per-period
+    EXCESS return series already net of the Ken French RF, on the SAME
+    holding-month index.
+
+    ``returns_a`` and ``returns_b`` must share an exact index -- this function
+    does not silently align them, since a silent misalignment here would pair
+    one series' month to the wrong month of the other, defeating the entire
+    point of a paired resample.
+
+    Each draw resamples both series with IDENTICAL block start positions
+    (``_circular_block_draw``, shared with ``block_bootstrap_sharpe_ci``), so
+    the correlation between ``returns_a`` and ``returns_b`` is preserved in
+    every draw rather than averaged away -- the same reasoning that makes a
+    paired t-test more powerful than an unpaired one when the two samples are
+    correlated. Fixed seed (``metrics.BOOTSTRAP_SEED`` by default, per
+    CLAUDE.md) makes this reproducible bit-for-bit.
+    """
+    if not returns_a.index.equals(returns_b.index):
+        raise ValueError(
+            "returns_a and returns_b must share an identical index; "
+            "align/intersect explicitly before calling paired_block_bootstrap_sharpe_diff"
+        )
+    n = len(returns_a)
+    if n < 2:
+        raise ValueError("need at least 2 observations to bootstrap")
+    if not 1 <= block_length <= n:
+        raise ValueError(f"block_length must be in [1, {n}], got {block_length}")
+
+    a = returns_a.to_numpy()
+    b = returns_b.to_numpy()
+    rng = np.random.default_rng(seed)
+    n_blocks = int(np.ceil(n / block_length))
+
+    def _sharpe(sample: np.ndarray) -> float:
+        sd = sample.std(ddof=1)
+        return np.nan if sd == 0.0 else sample.mean() / sd * np.sqrt(periods_per_year)
+
+    draws = np.empty(n_draws)
+    for i in range(n_draws):
+        idx = _circular_block_draw(n, block_length, n_blocks, rng)  # SAME idx for both series
+        draws[i] = _sharpe(a[idx]) - _sharpe(b[idx])
+
+    valid = draws[~np.isnan(draws)]
+    alpha = 1.0 - ci_level
+    lo, hi = np.quantile(valid, [alpha / 2.0, 1.0 - alpha / 2.0])
+    point = annualized_sharpe(returns_a) - annualized_sharpe(returns_b)
+
+    return PairedBootstrapDiffResult(
+        point_estimate=point,
+        ci_low=float(lo),
+        ci_high=float(hi),
+        ci_level=ci_level,
+        prob_a_greater=float((valid > 0).mean()),
         n_draws=len(valid),
         block_length=block_length,
         seed=seed,

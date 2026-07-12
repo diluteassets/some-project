@@ -416,6 +416,75 @@ choice stated), and confirmation that the independent cross-check matched.
 > correct, publishable conclusion per this project's prime directive, not a
 > disappointing one to soften.
 
+> **Post-review addendum (2026-07-12):** an external review of the finished
+> project (all 6 phases, 75/75 tests, README claims verified reproducible by
+> cloning and running the suite) raised two findings. Both were independently
+> verified against live-repulled data before acting on them, not taken on
+> faith.
+>
+> **Finding 1 (bug, fixed):** `04_results.ipynb`'s quantstats cross-check
+> (Phase 5 Step 4) computed max drawdown and win rate on the RF-subtracted
+> EXCESS return series, while the headline results table (Phase 4 Step 4)
+> reports those same two metrics on RAW NET returns — two different
+> definitions produced two different numbers for the same window with no
+> reconciliation note (IS max drawdown: -41.56% in the cross-check table vs
+> -41.11% in the headline table). Sharpe correctly used excess returns in both
+> places (the pinned RF convention only applies to Sharpe, not to drawdown or
+> win rate — CLAUDE.md doesn't say otherwise, but a nonstandard "excess-return
+> drawdown" is not a real quantity anyone could trade, and using it silently
+> meant the cross-check was verifying different numbers than the ones printed
+> above it, not actually checking the headline table at all). Fixed:
+> `compare_against_quantstats` now checks Sharpe on excess returns and max
+> drawdown/win rate on the same raw net returns `stat_row` uses, so both
+> tables report identical numbers by construction. `src/metrics.py` itself was
+> never wrong — `max_drawdown`/`win_rate` correctly compute whatever series
+> they're given; the bug was in which series Phase 5's notebook cell handed
+> them, one call site, not a design flaw in the metrics layer.
+>
+> **Finding 2 (genuine gap, addressed with a new check, not a re-run):** the
+> "OOS Sharpe is indistinguishable from buy-and-hold" verdict (Phase 4/5) was
+> established by checking whether buy-and-hold's OOS Sharpe *point estimate*
+> falls inside the strategy's own block-bootstrap CI. That is a test of
+> "strategy vs. zero," not "strategy vs. buy-and-hold" — the two return series
+> are highly correlated (OOS excess-return correlation, computed from a fresh
+> data pull: **0.907**), so their marginal CIs overlap far more readily than
+> the actual difference between them varies, understating how precisely the
+> comparison is known (the same reason a paired t-test beats an unpaired one
+> on correlated samples). This does not touch the OOS-freeze rule: it is a new
+> statistical LENS on the already-computed, already-frozen OOS return series,
+> not a new backtest run, a new parameter, or a new look at previously-unseen
+> data — no re-tuning occurred. Added `metrics.paired_block_bootstrap_sharpe_diff`
+> (5 new unit tests, including a hand-computable proof that resampling two
+> IDENTICAL series with shared block starts collapses the difference to
+> exactly zero — the property that makes pairing more powerful than two
+> independent resamples) and a new Phase 5 Step 5 in `04_results.ipynb`.
+> Result: the paired OOS 95% CI on the Sharpe difference is **[-0.1821,
+> 0.3607]** (point estimate +0.098, 73.9% of draws favor the strategy) —
+> roughly half the width the marginal comparison implied, confirming the
+> review's mechanism, but it still contains zero. **The verdict is sharpened,
+> not overturned:** out-of-sample the strategy is still statistically
+> indistinguishable from buy-and-hold at this sample size, now on a tighter,
+> more defensible interval instead of an overlap of two wide marginal ranges.
+> The in-sample paired test (point -0.0645, CI [-0.2789, 0.1376]) likewise
+> confirms the existing "did not beat buy-and-hold, not significantly" finding
+> with an actual CI instead of a bare point comparison.
+>
+> A third, minor point from the review (buy-and-hold is buy-once-and-drift,
+> so a monthly-rebalanced equal-weight comparator would be a cleaner "hold the
+> universe" benchmark) was read and left unimplemented — the reviewer itself
+> flagged it as optional ("take or leave"), it doesn't change any conclusion
+> above, and adding a second benchmark definition this late is more
+> likely to invite exactly the kind of ambiguous-reinterpretation risk
+> CLAUDE.md's pinned-conventions section exists to prevent. Noted here as a
+> considered-and-declined idea, not a silently dropped one.
+>
+> All four notebooks re-executed fresh, top to bottom, after these changes
+> (`01_data` → `04_results`); 80/80 tests pass (75 prior + 5 new,
+> `test_paired_bootstrap_*`); `ruff check .` clean. The reproduced numbers in
+> this addendum came from a live data pull in a fresh environment, not from
+> the cached values already in this file — an independent confirmation that
+> the project's reproducibility claim holds, not just an assertion of it.
+
 ---
 
 ## Phase 6 — Write-up

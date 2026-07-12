@@ -208,5 +208,67 @@ def test_block_bootstrap_rejects_invalid_block_length():
         metrics.block_bootstrap_sharpe_ci(r, block_length=11)
 
 
+# ---------------------------------------------------------------------------
+# Post-review addition — paired block bootstrap Sharpe DIFFERENCE
+# ---------------------------------------------------------------------------
+
+
+def test_paired_bootstrap_identical_series_collapses_to_zero():
+    # The entire point of pairing is that resampling two IDENTICAL series with
+    # the SAME block starts must reproduce identical values on every draw --
+    # so the Sharpe difference is exactly zero for every draw, not just on
+    # average. An independent (unpaired) resample of the same two series would
+    # NOT collapse to zero, since each series would get its own random starts.
+    # This is the hand-computable proof that the pairing is actually wired in.
+    idx = pd.period_range("2020-01", periods=24, freq="M")
+    r = pd.Series(np.linspace(-0.02, 0.05, 24), index=idx)
+    res = metrics.paired_block_bootstrap_sharpe_diff(r, r.copy(), block_length=4, n_draws=300)
+    assert np.all(res.draws == 0.0)
+    assert res.ci_low == 0.0
+    assert res.ci_high == 0.0
+    assert res.point_estimate == pytest.approx(0.0, abs=1e-10)
+    assert res.prob_a_greater == 0.0
+
+
+def test_paired_bootstrap_full_length_block_is_a_pure_rotation():
+    idx = pd.period_range("2020-01", periods=6, freq="M")
+    a = pd.Series([0.01, -0.02, 0.03, 0.015, -0.005, 0.02], index=idx)
+    b = pd.Series([0.00, 0.01, -0.01, 0.02, 0.005, -0.015], index=idx)
+    res = metrics.paired_block_bootstrap_sharpe_diff(a, b, block_length=len(a), n_draws=200)
+    expected = metrics.annualized_sharpe(a) - metrics.annualized_sharpe(b)
+    assert res.ci_low == pytest.approx(expected, abs=1e-10)
+    assert res.ci_high == pytest.approx(expected, abs=1e-10)
+    assert res.point_estimate == pytest.approx(expected)
+
+
+def test_paired_bootstrap_reproducible_with_fixed_seed():
+    idx = pd.period_range("2020-01", periods=50, freq="M")
+    a = pd.Series(np.linspace(-0.02, 0.04, 50), index=idx)
+    b = pd.Series(np.linspace(0.01, -0.03, 50), index=idx)
+    seed = metrics.BOOTSTRAP_SEED
+    res1 = metrics.paired_block_bootstrap_sharpe_diff(a, b, block_length=3, n_draws=500, seed=seed)
+    res2 = metrics.paired_block_bootstrap_sharpe_diff(a, b, block_length=3, n_draws=500, seed=seed)
+    assert np.array_equal(res1.draws, res2.draws)
+    assert res1.ci_low == res2.ci_low
+    assert res1.ci_high == res2.ci_high
+
+
+def test_paired_bootstrap_requires_matching_index():
+    a = pd.Series([0.01, 0.02, 0.03], index=pd.period_range("2020-01", periods=3, freq="M"))
+    b = pd.Series([0.01, 0.02, 0.03], index=pd.period_range("2020-02", periods=3, freq="M"))
+    with pytest.raises(ValueError, match="identical index"):
+        metrics.paired_block_bootstrap_sharpe_diff(a, b)
+
+
+def test_paired_bootstrap_rejects_invalid_block_length():
+    idx = pd.period_range("2020-01", periods=10, freq="M")
+    a = pd.Series(np.linspace(-0.02, 0.04, 10), index=idx)
+    b = pd.Series(np.linspace(0.01, -0.02, 10), index=idx)
+    with pytest.raises(ValueError, match="block_length"):
+        metrics.paired_block_bootstrap_sharpe_diff(a, b, block_length=0)
+    with pytest.raises(ValueError, match="block_length"):
+        metrics.paired_block_bootstrap_sharpe_diff(a, b, block_length=11)
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
