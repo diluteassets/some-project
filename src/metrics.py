@@ -47,9 +47,20 @@ def annualized_sharpe(returns: pd.Series, rf_per_period: float | pd.Series = 0.0
     Phases 4-5 must pass the Ken French monthly RF series instead — the pinned
     risk-free convention in CLAUDE.md.
 
+    When ``rf_per_period`` is a Series it must share ``returns``' exact index:
+    ``returns - rf_per_period`` otherwise auto-aligns on the index UNION and
+    silently drops any non-overlapping months from the mean/std via pandas'
+    skipna reduction, rather than raising the way ``factor_regression`` and the
+    paired bootstrap do on the same class of misalignment.
+
     Uses the sample std (ddof=1). Returns NaN for fewer than 2 observations or
     zero variance rather than raising, so degenerate runs still get logged.
     """
+    if isinstance(rf_per_period, pd.Series) and not returns.index.equals(rf_per_period.index):
+        raise ValueError(
+            "returns and rf_per_period must share an identical index; "
+            "align/intersect explicitly before calling annualized_sharpe"
+        )
     excess = returns - rf_per_period
     if len(excess) < 2:
         return float("nan")

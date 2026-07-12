@@ -34,7 +34,13 @@ fraction of portfolio value. Cost applied = (cost_bps / 10⁴) × traded volume,
 multiplicatively at the rebalance: net = (1 − cost) × (1 + gross) − 1. This
 charges both sides of every trade exactly once, with no factor-of-2 ambiguity.
 The initial entry from cash is a real trade: traded volume = 1.0, and it is
-charged. When "turnover" is reported standalone, it is this same quantity,
+charged. The FINAL exit is not: the last holding period marks to a close/open
+price with no closing trade costed, since there is no rebalance after it to
+measure a traded volume against — this is symmetric with the buy-and-hold
+benchmark's own uncosted final mark, so the strategy-vs-benchmark comparison
+is unbiased, but it means "both sides of every trade" is charged for every
+trade except the very last one held. When "turnover" is reported standalone,
+it is this same quantity,
 labelled two-sided turnover.
 
 In-sample freeze

@@ -1,5 +1,7 @@
 # Cross-Sectional Momentum on the 9 Original SPDR Sector ETFs
 
+[![CI](https://github.com/diluteassets/some-project/actions/workflows/ci.yml/badge.svg)](https://github.com/diluteassets/some-project/actions/workflows/ci.yml)
+
 A personal, non-production quantitative research project: a long-only, 12-1
 industry-momentum strategy, monthly rebalanced, on the nine original Select
 Sector SPDR ETFs (XLB, XLE, XLF, XLI, XLK, XLP, XLU, XLV, XLY). This is a
@@ -84,8 +86,11 @@ profile," not "found an edge."
 | Net Sharpe (rf=0) | 0.480 | 0.461 | 0.423 | 0.308 |
 
 Average two-sided turnover is roughly 0.4–0.5× portfolio value per month
-(~5.7×/year). The edge survives 20 bps of cost — cost drag is a finding here,
-not the headline risk.
+(~5.7×/year). The absolute net Sharpe stays positive through 20 bps of cost
+(0.480 → 0.423) — cost drag is a finding here, not the headline risk. This is
+a statement about the sign of the net Sharpe, not a claim of "edge": the
+statistics section below is the one that answers whether this Sharpe reflects
+anything beyond known factor exposure, and its verdict is that it does not.
 
 ### Statistical rigor (Phase 5 — the section that makes this credible)
 
@@ -153,9 +158,11 @@ anomaly — the zero-alpha regression finding is the more appropriate answer to
 that broader concern.)
 
 **3. Block-bootstrap confidence interval on the out-of-sample Sharpe** —
-circular block bootstrap (block length 3 months, chosen from the OOS
-excess-return series' own lag-1 autocorrelation of -0.18), 1,000 draws, fixed
-seed (`metrics.BOOTSTRAP_SEED = 19930331`):
+circular block bootstrap (block length 3 months, fixed in `metrics.py` up
+front — before inspecting the result — as "a few months," not tuned against
+the OOS return series in any way; the series' own lag-1 autocorrelation of
+-0.18 is reported below as a check on that pre-registered choice, not as the
+basis for it), 1,000 draws, fixed seed (`metrics.BOOTSTRAP_SEED = 19930331`):
 
 | Quantity | Value |
 |---|---|
@@ -301,13 +308,16 @@ frozen parameter.
 
 ## Reproducibility
 
-- **Exact-pinned dependencies** in [`requirements.txt`](requirements.txt)
-  (`pip install -r requirements.txt`) — pandas, numpy, yfinance, curl_cffi
-  (yfinance's TLS-impersonation backend, imported directly by
-  `src/data.py:_download`), matplotlib, pytest, ruff, black, jupyter,
-  statsmodels, quantstats, scipy, all pinned with `==`, recorded from the
-  actually-installed environment. yfinance in particular breaks between
-  versions; do not loosen these pins. Verified on Python 3.11.15.
+- **Exact-pinned dependencies**, split by purpose (standard practice for a
+  library-shaped repo) — [`requirements.txt`](requirements.txt): pandas,
+  numpy, yfinance, curl_cffi (yfinance's TLS-impersonation backend, imported
+  directly by `src/data.py:_download`), matplotlib, pytest, quantstats,
+  statsmodels, scipy — everything `src/` imports or a notebook needs to
+  reproduce a reported number; [`requirements-dev.txt`](requirements-dev.txt):
+  ruff, black, jupyter — lint/format/notebook tooling only. Both pinned with
+  `==`, recorded from the actually-installed environment. yfinance in
+  particular breaks between versions; do not loosen these pins. Verified on
+  Python 3.11.15.
 - **Fixed, named seed** for every stochastic procedure: `metrics.BOOTSTRAP_SEED
   = 19930331`, defined once in `src/metrics.py` and reused everywhere the
   block bootstrap runs — reproducing a run reproduces the same draws.
@@ -318,12 +328,26 @@ frozen parameter.
   the out-of-sample window (and its statistics that depend on the live
   window length, like the OOS Sharpe and its confidence interval) will
   naturally extend with more calendar time on a fresh pull — the frozen
-  in-sample split date and every in-sample statistic (the factor regression,
-  the deflated Sharpe ratio) do **not** move and reproduce exactly. yfinance
-  pulls use a TLS-impersonation fallback (`src/data.py:_download`) because
-  some network paths (e.g. TLS-inspecting proxies) reset the default Chrome
-  profile's encrypted-SNI handshake; this is expected, logged, harmless noise
-  on first attempt, not a data-quality issue.
+  in-sample split date does not move, and every in-sample statistic reproduces
+  to the precision reported (4 decimal places) from a fresh pull.
+- **Known non-bit-reproducibility source (disclosed, not fixed):**
+  `research/trials_log.csv` shows the identical frozen in-sample configuration
+  (12-1, terciles, 5 bps, 1998-12-22 .. 2017-12-29) logging `sharpe_net_rf0 =
+  0.4802664992471632` on one pull and `0.480266753988872` on a later pull of
+  the same tickers. This is not a bug in the engine or a sign the split was
+  re-run with different parameters — Yahoo restates *historical* adjusted
+  prices whenever a covered ticker posts a new dividend (the adjustment factor
+  applied to every prior close changes), so even a fixed historical window's
+  adjusted-price series is not perfectly stable across two pulls taken weeks
+  apart. The drift is in the 6th significant digit and does not change any
+  reported (4-decimal) statistic in this README, but it means "reproduce" here
+  means "reproduce to reported precision," not bit-for-bit identical raw
+  prices from an independently fresh pull — only a pull from the exact same
+  `data/raw/` cache is bit-for-bit identical.
+  yfinance pulls use a TLS-impersonation fallback (`src/data.py:_download`)
+  because some network paths (e.g. TLS-inspecting proxies) reset the default
+  Chrome profile's encrypted-SNI handshake; this is expected, logged, harmless
+  noise on first attempt, not a data-quality issue.
 - **Notebooks run top to bottom, unmodified**, in order: `01_data.ipynb` →
   `02_signal.ipynb` → `03_backtest.ipynb` → `04_results.ipynb`. Each was
   executed fresh end-to-end to verify this before this README was written.
@@ -334,7 +358,7 @@ frozen parameter.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
 pytest                    # 80 tests
 ruff check .              # lint
 jupyter nbconvert --to notebook --execute --inplace notebooks/01_data.ipynb
@@ -343,11 +367,26 @@ jupyter nbconvert --to notebook --execute --inplace notebooks/03_backtest.ipynb
 jupyter nbconvert --to notebook --execute --inplace notebooks/04_results.ipynb
 ```
 
+`requirements.txt` alone (pandas/numpy/yfinance/statsmodels/etc.) is enough to
+`import src` and reproduce the reported statistics; `requirements-dev.txt`
+adds lint/format/notebook tooling (ruff, black, jupyter) on top, needed to run
+the checks above or execute the notebooks. `pyproject.toml` also declares a
+minimal `[build-system]`/`[tool.setuptools]` so `pip install -e .` works as an
+alternative to the notebooks' `sys.path.append("..")`, which is kept for
+portability (it works whether or not the package is installed) rather than
+removed now that installing is also an option. CI (`.github/workflows/ci.yml`)
+runs `pytest` and `ruff check .` on every push and PR — the badge above
+reflects the actual state of the test suite and lint, not just this README's
+claim about it.
+
 ## Repo layout
 
 ```
 ├── CLAUDE.md              # project conventions and non-negotiable rules
 ├── ROADMAP.md             # phase-by-phase build plan and progress notes
+├── .github/workflows/ci.yml  # pytest + ruff on every push/PR
+├── requirements.txt       # exact-pinned runtime deps
+├── requirements-dev.txt   # exact-pinned dev-only tooling (lint/format/notebooks)
 ├── research/
 │   ├── literature_notes.md   # Phase 2: academic grounding for every design choice
 │   └── trials_log.csv        # every configuration tried, feeds the DSR check

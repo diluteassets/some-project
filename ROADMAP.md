@@ -193,7 +193,12 @@ the first OOS open, so no price past the freeze is ever needed — one open-vs-c
 day out of 216 months. Trials-log Sharpes are labelled `sharpe_net_rf0` because
 the Ken French RF series only enters in Phases 4-5. In-sample result: net Sharpe
 (rf=0) 0.48/0.46/0.42/0.31 at 5/10/20/50 bps on ~5.7×/yr two-sided turnover — the
-edge survives 20 bps; cost drag is a finding, not the headline.
+absolute net Sharpe stays positive through 20 bps; cost drag is a finding, not
+the headline. *(Wording corrected post-Phase-5: "the edge survives 20 bps" is
+not the right claim to make from a cost grid alone — Phase 5's factor
+regression is what actually tests whether there is an "edge" here, and finds
+zero alpha. This note originally used "edge" loosely to mean "the net Sharpe
+stays positive," which is what the number above actually shows.)*
 
 ---
 
@@ -530,12 +535,109 @@ false "notebook has run exactly once, ever" assumption was removed) and both
 are recorded here rather than only in the diff, since a stranger re-running
 this repo in a year would hit the same two failures without this context.
 Re-running after the fixes reproduced every Phase 5 statistic in this
-ROADMAP's own notes exactly (alpha t-stat -1.4643, R²=0.7893, DSR=0.9278,
-bootstrap CI [0.1587, 1.3992], quantstats cross-check matched) — the frozen
-in-sample numbers are bit-for-bit stable; only out-of-sample-window-dependent
-numbers would shift on a much later re-pull, as disclosed in the README's
-reproducibility section. `pytest` (75 tests) and `ruff check .` both clean
-throughout.
+ROADMAP's own notes exactly to the precision reported (alpha t-stat -1.4643,
+R²=0.7893, DSR=0.9278, bootstrap CI [0.1587, 1.3992], quantstats cross-check
+matched) — the frozen in-sample numbers are stable at 4 decimal places; only
+out-of-sample-window-dependent numbers would shift on a much later re-pull, as
+disclosed in the README's reproducibility section. *(Correction, post-review:
+"bit-for-bit stable" as originally written here overstated it — see the
+post-review addendum below. Yahoo restates historical adjusted prices when a
+ticker posts a new dividend, so even a fixed in-sample window's raw inputs
+drift in the 6th significant digit across pulls weeks apart; the 4-decimal
+numbers above are unaffected, but literal bit-for-bit reproduction requires
+reusing the same `data/raw/` cache, not an independently fresh pull.)*
+`pytest` (75 tests) and `ruff check .` both clean throughout.
+
+> **Post-review addendum #2 (2026-07-12):** a second external review, this time
+> of the finished, six-phase repo's plumbing and prose rather than its
+> statistics, raised five code-level bugs, two README/ROADMAP wording
+> contradictions, and a set of "composure" gaps (no CI, no packaging, mixed
+> runtime/dev dependencies). All were fixed; none required re-running any
+> frozen backtest or touching the OOS window.
+>
+> **Code fixes:**
+> 1. `metrics.annualized_sharpe` accepted a `rf_per_period` Series without
+>    checking its index against `returns`' — `returns - rf_per_period` silently
+>    auto-aligns on the index UNION, so a misaligned RF series would silently
+>    drop non-overlapping months from the mean/std instead of raising, unlike
+>    `factor_regression` and the paired bootstrap, which already raise on this
+>    exact class of mismatch. Added the same `index.equals` guard.
+> 2. `data.build_panel` enforced a common START across tickers but not a common
+>    END, so mixed-age caches (one ticker force-refreshed, others stale)
+>    produced NaN tails that the docstring's claimed "complete rectangle"
+>    didn't actually guarantee. Now trims to `min(df.index.max())` too.
+> 3. `04_results.ipynb`'s OOS-contamination assert matched prior confirmatory
+>    trials-log rows on `end_date`, which advances every time
+>    `LAST_COMPLETE_MONTH_END` is bumped forward — so every already-committed
+>    confirmatory row would start failing the assert on the very next
+>    calendar-driven rerun, a false positive screaming contamination that never
+>    happened. Fixed to match on the full-history START date (fixed, since the
+>    panel always starts at the same common date) plus signal config instead,
+>    which still catches genuine contamination (a different signal
+>    configuration, or a different start date indicating an OOS-only slice).
+> 4. `data._download`'s per-profile retry loop used `except Exception: continue`,
+>    discarding the real exception — a typo'd ticker that yfinance rejects
+>    outright surfaced as an indistinguishable "all TLS profiles tried" instead
+>    of the actual cause. Now keeps the last profile's exception and raises
+>    `RuntimeError(...) from last_exc`.
+> 5. `backtest.py`'s cost docstring said costs charge "both sides of every
+>    trade exactly once," but the final holding period's exit is never
+>    costed (there is no rebalance after it to measure traded volume
+>    against) — true of every period except the last one held. Symmetric
+>    with the buy-and-hold benchmark's own uncosted final mark (already
+>    disclosed in `04_results.ipynb`), so the strategy-vs-benchmark
+>    comparison is unbiased, but the docstring's absolute claim was corrected
+>    to say so explicitly rather than leave a reader to assume otherwise.
+>
+> **Wording fixes (README.md, ROADMAP.md Phase 3 note):** "the edge survives
+> 20 bps" was corrected to "the absolute net Sharpe stays positive through
+> 20 bps" — Phase 5's own factor regression concludes this strategy is **not**
+> a demonstrated independent source of edge (zero alpha), so "edge survives"
+> directly contradicted the project's own headline verdict; the cost-grid
+> result is a statement about the sign of the net Sharpe, not a claim about
+> edge. Separately, the README described the block-bootstrap's 3-month block
+> length as "chosen from the OOS lag-1 autocorrelation of -0.18" — `metrics.py`
+> and the notebook are unambiguous that the block length is fixed *before*
+> inspecting the result and the autocorrelation is reported afterward only as
+> a check on that choice; the README's phrasing implied exactly the
+> data-dependent, result-informed parameter choice this project's
+> pre-registration discipline exists to prevent, so it was corrected to match
+> the code's actual (defensible) story.
+>
+> **Composure (not bugs, but cheap credibility for a public repo):** added
+> `.github/workflows/ci.yml` (pytest + ruff on every push/PR) and a status
+> badge in the README, so the "80 passing tests" and "ruff clean" claims are
+> independently checked rather than only asserted. Added a minimal
+> `[build-system]`/`[tool.setuptools]` to `pyproject.toml` so `pip install -e .`
+> now works (verified in a fresh venv); the notebooks' `sys.path.append("..")`
+> is kept anyway, since it works whether or not the package is installed and
+> removing it would add a hard dependency on the editable install. Split
+> `requirements.txt` into runtime deps and a new `requirements-dev.txt`
+> (ruff, black, jupyter) — standard practice, and it means `pip install -r
+> requirements.txt` alone is enough to `import src` and reproduce the reported
+> statistics without pulling in lint/notebook tooling.
+>
+> **Disclosed, not fixed:** `research/trials_log.csv` shows the identical
+> frozen in-sample configuration logging `sharpe_net_rf0 = 0.4802664992471632`
+> on one pull and `0.480266753988872` on a later one — Yahoo restates
+> historical adjusted prices whenever a ticker posts a new dividend, so even a
+> fixed historical window's adjusted-price series isn't perfectly stable
+> across pulls taken weeks apart. This is not a bug (no parameter or code
+> changed between the two logged runs) and doesn't move any reported
+> (4-decimal) statistic, but it is the concrete reason "reproduce" in this
+> project's Reproducibility section means "to reported precision," not
+> bit-for-bit identical raw prices from an independently fresh pull — now
+> stated as such in the README (see the correction to the Phase 6 note above,
+> which had overstated this as "bit-for-bit stable").
+>
+> All fixes verified: 84/84 tests pass (80 prior + 4 new — an RF-index-mismatch
+> guard test, a build_panel common-end-trim test, and a `_download`
+> exception-chaining test), `ruff check .` and `black --check` both clean.
+> The notebook fix (#3 above) was verified by a standalone simulation of the
+> exact false-positive scenario (a prior confirmatory row plus a later
+> `LAST_COMPLETE_MONTH_END`) rather than a live end-to-end notebook re-run,
+> since this fix only changes an assertion's matching logic and does not touch
+> any frozen parameter, backtest, or the OOS window itself.
 
 ---
 
