@@ -66,6 +66,32 @@ def test_max_drawdown_monotone_series_is_zero():
     assert metrics.max_drawdown(pd.Series([0.01, 0.02, 0.03])) == pytest.approx(0.0)
 
 
+def test_max_drawdown_counts_a_loss_from_the_starting_capital():
+    """A series that opens with a loss is already in drawdown at month 1.
+
+    Regression test: seeding the running peak at the first OBSERVED value
+    instead of the starting capital reports 0.0 here, because -50% then +100%
+    never makes a new high above its own first point. The investor was down
+    50% of their money; that is the max drawdown.
+    """
+    assert metrics.max_drawdown(pd.Series([-0.50, 1.00])) == pytest.approx(-0.50)
+
+
+def test_max_drawdown_deepest_point_is_before_any_new_high():
+    # curve: 0.80, 0.72, 1.08 — trough 0.72 against the starting capital 1.0.
+    assert metrics.max_drawdown(pd.Series([-0.20, -0.10, 0.50])) == pytest.approx(-0.28)
+
+
+def test_max_drawdown_intra_series_peak_still_wins_when_deeper():
+    # curve: 1.10, 0.55, 0.66 — the 1.10 peak gives -50%, deeper than the
+    # -0% measured from the starting capital, so the intra-series peak governs.
+    assert metrics.max_drawdown(pd.Series([0.10, -0.50, 0.20])) == pytest.approx(-0.5)
+
+
+def test_max_drawdown_empty_is_nan():
+    assert np.isnan(metrics.max_drawdown(pd.Series([], dtype=float)))
+
+
 def test_cagr_hand_computed():
     # 12 months of exactly 1% -> annual growth 1.01**12 - 1
     r = pd.Series([0.01] * 12)

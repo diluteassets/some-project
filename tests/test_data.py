@@ -197,12 +197,18 @@ FF5_SAMPLE_TEXT = """This file was created using the 202605 CRSP database.
   Annual Factors: January-December
 """
 
+# Ken French's own file header reads: "Missing data are indicated by -99.99 or
+# -999." Both real sentinels are exercised here — an earlier version of this
+# fixture used -99.00, a code the files never actually emit, so it passed
+# against a parser that only special-cased -99.0 and would have written a
+# -99.99% (or -999%) monthly return straight into the factor series.
 MOM_SAMPLE_TEXT = """This file was created using the 202605 CRSP database.
 
 ,Mom
 192701,   0.57
 192702,  -1.51
-192703,  -99.00
+192703,  -99.99
+192704, -999.00
 
   Annual Factors: January-December
 """
@@ -227,12 +233,26 @@ def test_parse_ff5_monthly_text_hand_computed():
     assert df.loc["1963-08", "CMA"] == pytest.approx(-0.0038)
 
 
-def test_parse_momentum_text_sentinel_becomes_nan():
-    # -99.00 (raw, before the /100 scaling) marks a missing month in Ken
-    # French's own file documentation and must never be read as a -99 return.
+def test_parse_momentum_text_sentinels_become_nan():
+    # Both documented missing codes (-99.99 and -999) are masked BEFORE the
+    # /100 scaling, so neither can survive as a -0.9999 / -9.99 "return".
     df = data._parse_ff_monthly_text(MOM_SAMPLE_TEXT, ["Mom"])
     assert df.loc["1927-01", "Mom"] == pytest.approx(0.0057)
-    assert np.isnan(df.loc["1927-03", "Mom"])
+    assert df.loc["1927-02", "Mom"] == pytest.approx(-0.0151)
+    assert np.isnan(df.loc["1927-03", "Mom"])  # -99.99
+    assert np.isnan(df.loc["1927-04", "Mom"])  # -999
+
+
+def test_parse_ff_monthly_text_keeps_large_but_legitimate_negatives():
+    # The sentinel mask must not swallow real data: -30% is a plausible
+    # monthly factor return and has to survive as -0.30, not become NaN.
+    text = """preamble
+
+,Mkt-RF
+193309,  -30.00
+"""
+    df = data._parse_ff_monthly_text(text, ["Mkt-RF"])
+    assert df.loc["1933-09", "Mkt-RF"] == pytest.approx(-0.30)
 
 
 def test_fetch_carhart6_factors_rf_mismatch_raises(monkeypatch):

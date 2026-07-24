@@ -1,7 +1,9 @@
-# Exact-pinned dev-only tooling: linting/formatting and the notebook runner.
-# Not needed to import src/ or reproduce a reported statistic — only to edit
-# the code or execute the notebooks interactively. Install alongside
-# requirements.txt: `pip install -r requirements.txt -r requirements-dev.txt`.
+# Exact-pinned dev-only tooling: the test runner, linting/formatting, and the
+# notebook runner. Not needed to import src/ or reproduce a reported statistic
+# — only to edit the code, run the checks, or execute the notebooks
+# interactively. Install alongside requirements.txt:
+# `pip install -r requirements.txt -r requirements-dev.txt`.
 black==26.5.1
 jupyter==1.1.1
+pytest==9.1.1
 ruff==0.15.21

@@ -138,6 +138,39 @@ def test_buckets_reject_too_few_assets():
         signal.assign_buckets(scores, n_buckets=3)
 
 
+def test_buckets_reject_single_bucket():
+    """n_buckets=1 makes the top and bottom masks cover the whole universe.
+
+    Regression test: unguarded, the bottom mask is applied second and wins, so
+    every asset comes back labelled -1 — the long-only engine then holds
+    nothing and reports flat 0% months with no error anywhere.
+    """
+    tickers = list("ABCDEFGHI")
+    scores = pd.DataFrame(
+        [[0.9, 0.8, 0.7, 0.1, 0.0, -0.1, -0.5, -0.6, -0.7]],
+        index=[MONTHS[-1]],
+        columns=tickers,
+    )
+    with pytest.raises(ValueError, match="n_buckets must be >= 2"):
+        signal.assign_buckets(scores, n_buckets=1)
+
+
+def test_buckets_never_overlap_across_valid_bucket_counts():
+    # The invariant the n_buckets>=2 guard rests on: no asset is ever in both
+    # the top and the bottom bucket, for any legal (n_assets, n_buckets) pair.
+    tickers = list("ABCDEFGHI")
+    scores = pd.DataFrame(
+        [[0.9, 0.8, 0.7, 0.1, 0.0, -0.1, -0.5, -0.6, -0.7]],
+        index=[MONTHS[-1]],
+        columns=tickers,
+    )
+    for n_buckets in range(2, 10):
+        row = signal.assign_buckets(scores, n_buckets=n_buckets).iloc[0]
+        size = len(tickers) // n_buckets
+        assert (row == 1.0).sum() == size, n_buckets
+        assert (row == -1.0).sum() == size, n_buckets
+
+
 # ---------------------------------------------------------------------------
 # End-to-end: daily closes -> scores + buckets, against the same hand values
 # ---------------------------------------------------------------------------
