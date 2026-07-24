@@ -85,10 +85,24 @@ def equity_curve(returns: pd.Series, initial: float = 1.0) -> pd.Series:
     return initial * (1.0 + returns).cumprod()
 
 
-def max_drawdown(returns: pd.Series) -> float:
-    """Maximum peak-to-trough drawdown of the compounded curve (≤ 0)."""
-    curve = equity_curve(returns)
-    return float((curve / curve.cummax() - 1.0).min())
+def max_drawdown(returns: pd.Series, initial: float = 1.0) -> float:
+    """Maximum peak-to-trough drawdown of the compounded curve (≤ 0).
+
+    The STARTING CAPITAL is itself the first peak. Seeding the running maximum
+    at ``initial`` matters whenever the series opens with a loss: plain
+    ``curve.cummax()`` would take the already-depressed first value as the
+    first peak and report a 0% drawdown at a point where the investor is
+    genuinely down, understating the drawdown for as long as the curve stays
+    below where it started. ``quantstats`` — this project's independent
+    cross-check — prepends the same baseline, so without this the two
+    libraries silently disagree on exactly that class of series (CLAUDE.md:
+    a disagreement is a bug to find, not a number to pick).
+    """
+    if len(returns) == 0:
+        return float("nan")
+    curve = equity_curve(returns, initial=initial)
+    peak = curve.cummax().clip(lower=initial)
+    return float((curve / peak - 1.0).min())
 
 
 def cagr(returns: pd.Series, periods_per_year: int = PERIODS_PER_YEAR) -> float:

@@ -22,6 +22,12 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM"]
 [tool.black]
 line-length = 100
 target-version = ["py311"]
+# Mirrors ruff's extend-exclude above. Notebooks are executed artifacts with
+# committed outputs, not hand-maintained source. Without this, `black --check .`
+# in CI would check .ipynb files only when black's optional `[jupyter]` extra
+# happens to be present — a gate that passes or fails on transitive-dependency
+# luck rather than on the code.
+extend-exclude = "notebooks/"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

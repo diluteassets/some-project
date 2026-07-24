@@ -31,7 +31,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 UNIVERSE: tuple[str, ...] = ("XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY")
@@ -217,13 +216,24 @@ MOM_FACTOR_URL = (
 MOM_CACHE = RAW_DIR / "momentum_factor_monthly.csv"
 
 
+# Ken French's file headers state verbatim: "Missing data are indicated by
+# -99.99 or -999." Both sentinels are in PERCENT units (the files' native
+# scale), so they must be masked BEFORE the /100 conversion — otherwise -99.99
+# silently becomes a -99.99% monthly factor return and -999 becomes -999%.
+# Masking on a threshold rather than exact equality catches both codes (and any
+# future one) without depending on float equality against a decimal literal. No
+# genuine monthly value in these files is anywhere near -99%.
+FF_MISSING_THRESHOLD_PCT = -99.0
+
+
 def _parse_ff_monthly_text(text: str, value_cols: list[str]) -> pd.DataFrame:
     """Pure parser for a Ken French monthly CSV's text (no network/cache I/O).
 
     Each file has a text preamble, a monthly block keyed by 6-digit yyyymm,
-    then annual blocks (and, for the momentum file, -99 sentinels for missing
-    months) — only the monthly block is kept, and -99 becomes NaN before the
-    percent-to-decimal scaling so a missing month never turns into -0.99.
+    then annual blocks (and, in the momentum file, missing-month sentinels) —
+    only the monthly block is kept, and any sentinel at or below
+    ``FF_MISSING_THRESHOLD_PCT`` becomes NaN before the percent-to-decimal
+    scaling, so a missing month never turns into a catastrophic return.
     Returns a frame indexed by Period[M].
     """
     rows = []
@@ -237,7 +247,8 @@ def _parse_ff_monthly_text(text: str, value_cols: list[str]) -> pd.DataFrame:
         elif started:
             break  # end of the monthly block
     df = pd.DataFrame(rows, columns=["yyyymm", *value_cols])
-    df[value_cols] = df[value_cols].astype(float).replace(-99.0, np.nan) / 100.0
+    values = df[value_cols].astype(float)
+    df[value_cols] = values.mask(values <= FF_MISSING_THRESHOLD_PCT) / 100.0
     df.index = pd.PeriodIndex(df["yyyymm"].astype(str), freq="M")
     return df.drop(columns=["yyyymm"])
 

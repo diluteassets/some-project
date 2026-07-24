@@ -639,6 +639,79 @@ reusing the same `data/raw/` cache, not an independently fresh pull.)*
 > since this fix only changes an assertion's matching logic and does not touch
 > any frozen parameter, backtest, or the OOS window itself.
 
+> **Post-review addendum #3 — full-repo audit (2026-07-24):** a third pass over
+> the finished repo, this time driven by actually *executing* the pipeline
+> against a fresh data pull rather than reading it. Every number in the
+> README's results section reproduced exactly (headline table, cost grid,
+> factor regression to 4 decimals, DSR 0.9278, bootstrap CI [0.1587, 1.3992],
+> paired-bootstrap CIs, quantstats cross-check). Three genuine code bugs were
+> found and fixed; **none of them changed a single reported statistic**, which
+> is why all three had survived two prior reviews.
+>
+> **Bugs fixed:**
+> 1. `metrics.max_drawdown` seeded its running peak at the first *observed*
+>    equity value instead of the starting capital, so a series already under
+>    water at month 1 reported 0% drawdown until it first exceeded its own
+>    opening point. `max_drawdown([-0.50, +1.00])` returned `0.0` instead of
+>    `-0.50`. This is exactly the convention `quantstats` uses (it prepends a
+>    phantom baseline), so the Phase 5 "independent cross-check" would have
+>    silently disagreed on any series whose deepest trough precedes its first
+>    new high — the disagreement CLAUDE.md says is a bug to find, not a number
+>    to pick. It stayed dormant here only by luck: the in-sample curve *does*
+>    open down (-5.79% in month 1, curve 0.9421) but recovers above 1.0 long
+>    before the 2008-09 trough that sets the reported -41.11%. Fixed, plus four
+>    regression tests; IS/OOS max drawdowns are unchanged at -0.4111 / -0.1896.
+> 2. `data._parse_ff_monthly_text` masked only `-99.0` as Ken French's
+>    missing-data sentinel. The files' own header reads "Missing data are
+>    indicated by **-99.99 or -999**" — neither of which was caught, so a
+>    genuinely missing month would have become a -99.99% or -999% factor
+>    return, scaled and fed straight into the regression. The unit test had
+>    baked in the same wrong sentinel (`-99.00`, a code the files never emit),
+>    so it passed while testing nothing. Now masks on a threshold (`<= -99`)
+>    with both real sentinels and a "don't swallow a legitimate -30%" test.
+>    Verified latent, not active: all three live factor files were re-parsed
+>    and contain zero sentinel rows, so no reported number was affected.
+> 3. `signal.assign_buckets` with `n_buckets=1` labelled the *entire*
+>    cross-section `-1`: `bucket_size` equals `n_assets`, so the top and bottom
+>    masks both cover everything and the bottom mask, applied second, wins. The
+>    long-only engine would then hold nothing and report flat 0% months
+>    forever, with no error raised anywhere. Now rejected explicitly (the masks
+>    provably cannot overlap for `n_buckets >= 2`).
+>
+> **Verified sound (no change needed):** the engine is genuinely lookahead-free
+> under two adversarial probes on the *real* panel, not just the synthetic
+> fixtures — truncating the data at 2015-12-31 reproduces every prior month's
+> gross/net/turnover/cost bit-for-bit, and scaling every price after 2015-12-31
+> by 3× leaves every earlier month's returns and weights byte-identical. No
+> entry open ever equals the close it was ranked on (0/318 months). Weights sum
+> to 1, hold exactly 3 names, are never negative; turnover stays in [0, 2];
+> cost is never negative and net never exceeds gross; holding months are
+> strictly consecutive.
+>
+> **Tooling/consistency fixes:** CI now runs `black --check .` — `black` was
+> configured in `pyproject.toml` and claimed in the README but never actually
+> enforced, so formatting drift could land unnoticed. `[tool.black]` gained an
+> `extend-exclude` mirroring ruff's, because `black --check .` checks `.ipynb`
+> files only when black's optional `[jupyter]` extra happens to be installed —
+> a CI gate that passed or failed on transitive-dependency luck (verified both
+> ways). `pytest` moved from `requirements.txt` to `requirements-dev.txt`: it
+> is a test runner, and leaving it in the runtime file contradicted that file's
+> own stated split and the README's claim that runtime deps are "everything
+> `src/` imports or a notebook needs." README test count corrected (80 → 91).
+>
+> **Newly disclosed in the README (not a bug — a boundary property):** holding
+> periods run open-to-open, so the last in-sample holding month (Dec 2017) is
+> entered at the 2017-12-01 open and *exits at the 2018-01-02 open* — one price
+> from the out-of-sample side of the frozen split. The December signal is
+> formed entirely from in-sample closes, and the effect is measurable and
+> negligible (marking that month to the 2017-12-29 close instead moves the IS
+> Sharpe 0.3548 → 0.3536, and no other reported IS statistic at 4 decimals).
+> Disclosed rather than absorbed, since "in-sample" should mean what it says.
+>
+> All fixes verified: 91/91 tests pass (84 prior + 7 new), `ruff check .` and
+> `black --check .` clean, and the full README results section re-reproduced
+> unchanged after the fixes.
+
 ---
 
 ## Future extensions (explicitly out of scope for v1 — don't build these yet)

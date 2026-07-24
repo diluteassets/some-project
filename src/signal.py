@@ -71,6 +71,13 @@ def assign_buckets(scores: pd.DataFrame, n_buckets: int = N_BUCKETS) -> pd.DataF
     alphabetically in the panel); real-valued returns make ties measure-zero in
     practice, but tests need determinism.
     """
+    if n_buckets < 2:
+        # With one bucket, bucket_size == n_assets, so the "top" mask and the
+        # "bottom" mask both cover the whole cross-section and the second one
+        # wins: every asset would be labelled -1 (and the long-only engine
+        # would then hold nothing, silently, forever). For n_buckets >= 2 the
+        # masks cannot overlap, since 2 * (n_assets // n_buckets) <= n_assets.
+        raise ValueError(f"n_buckets must be >= 2 to separate top from bottom, got {n_buckets}")
     n_assets = scores.shape[1]
     bucket_size = n_assets // n_buckets
     if bucket_size < 1:

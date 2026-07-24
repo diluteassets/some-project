@@ -256,6 +256,18 @@ during data QA — no backtest, statistic, or parameter choice ever used them.
 The honest claim is "untouched by any backtest or parameter choice," not
 "never seen."
 
+A second, narrower boundary disclosure, in the same spirit: holding periods run
+open-to-open, so the last in-sample holding month (December 2017) is entered at
+the 2017-12-01 open and *exited at the 2018-01-02 open* — one price from the
+out-of-sample side of the frozen split. This is a property of the rebalance
+convention, not a parameter choice: every month's exit price is the next
+month's entry price, and the December 2017 signal was formed entirely from
+in-sample closes. Its size is measurable and negligible — marking that month to
+the 2017-12-29 close instead moves the in-sample Sharpe from 0.3548 to 0.3536,
+and no other reported in-sample statistic to 4 decimal places. It is disclosed
+here rather than silently absorbed, because "in-sample" should mean what it
+says.
+
 **Survivorship bias.** Effectively clean at the instrument level: the universe
 is defined as the nine sector SPDRs that existed at end-1998, all still trade
 today, and membership was never adjusted based on subsequent performance. Two
@@ -311,10 +323,10 @@ frozen parameter.
 - **Exact-pinned dependencies**, split by purpose (standard practice for a
   library-shaped repo) — [`requirements.txt`](requirements.txt): pandas,
   numpy, yfinance, curl_cffi (yfinance's TLS-impersonation backend, imported
-  directly by `src/data.py:_download`), matplotlib, pytest, quantstats,
+  directly by `src/data.py:_download`), matplotlib, quantstats,
   statsmodels, scipy — everything `src/` imports or a notebook needs to
   reproduce a reported number; [`requirements-dev.txt`](requirements-dev.txt):
-  ruff, black, jupyter — lint/format/notebook tooling only. Both pinned with
+  pytest, ruff, black, jupyter — test/lint/format/notebook tooling only. Both pinned with
   `==`, recorded from the actually-installed environment. yfinance in
   particular breaks between versions; do not loosen these pins. Verified on
   Python 3.11.15.
@@ -359,8 +371,9 @@ frozen parameter.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
-pytest                    # 80 tests
+pytest                    # 91 tests
 ruff check .              # lint
+black --check .           # formatting
 jupyter nbconvert --to notebook --execute --inplace notebooks/01_data.ipynb
 jupyter nbconvert --to notebook --execute --inplace notebooks/02_signal.ipynb
 jupyter nbconvert --to notebook --execute --inplace notebooks/03_backtest.ipynb
@@ -369,22 +382,22 @@ jupyter nbconvert --to notebook --execute --inplace notebooks/04_results.ipynb
 
 `requirements.txt` alone (pandas/numpy/yfinance/statsmodels/etc.) is enough to
 `import src` and reproduce the reported statistics; `requirements-dev.txt`
-adds lint/format/notebook tooling (ruff, black, jupyter) on top, needed to run
-the checks above or execute the notebooks. `pyproject.toml` also declares a
+adds test/lint/format/notebook tooling (pytest, ruff, black, jupyter) on top,
+needed to run the checks above or execute the notebooks. `pyproject.toml` also declares a
 minimal `[build-system]`/`[tool.setuptools]` so `pip install -e .` works as an
 alternative to the notebooks' `sys.path.append("..")`, which is kept for
 portability (it works whether or not the package is installed) rather than
 removed now that installing is also an option. CI (`.github/workflows/ci.yml`)
-runs `pytest` and `ruff check .` on every push and PR — the badge above
-reflects the actual state of the test suite and lint, not just this README's
-claim about it.
+runs `pytest`, `ruff check .` and `black --check .` on every push and PR — the
+badge above reflects the actual state of the test suite, lint and formatting,
+not just this README's claim about it.
 
 ## Repo layout
 
 ```
 ├── CLAUDE.md              # project conventions and non-negotiable rules
 ├── ROADMAP.md             # phase-by-phase build plan and progress notes
-├── .github/workflows/ci.yml  # pytest + ruff on every push/PR
+├── .github/workflows/ci.yml  # pytest + ruff + black on every push/PR
 ├── requirements.txt       # exact-pinned runtime deps
 ├── requirements-dev.txt   # exact-pinned dev-only tooling (lint/format/notebooks)
 ├── research/

@@ -16,3 +16,7 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: pytest
       - run: ruff check .
+      # CLAUDE.md: style conventions must be ENFORCED rules, not prose. black
+      # was configured in pyproject.toml and claimed in the README but never
+      # actually checked here, so formatting drift could land unnoticed.
+      - run: black --check .
