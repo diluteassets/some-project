@@ -57,7 +57,7 @@ The append to research/trials_log.csv lives INSIDE run_backtest (CLAUDE.md), so 
 notebook one-off cannot bypass it: every run — good, bad, or discarded — lands in
 the log. ``is_signal_trial`` is decided by the engine, not the caller: a run is a
 signal trial iff no earlier logged run used the same signal configuration
-(lookback, skip, n_buckets, data window). Cost-grid re-runs of an identical
+(universe, lookback, skip, n_buckets, data window). Cost-grid re-runs of an identical
 signal configuration therefore log False automatically — varying the cost
 assumption is not a search over signal parameters and must not inflate the
 Phase 5 DSR trial count.
@@ -87,6 +87,7 @@ TRIALS_LOG_PATH = Path(__file__).resolve().parents[1] / "research" / "trials_log
 
 _TRIALS_LOG_COLUMNS = [
     "timestamp_utc",
+    "universe",
     "lookback_months",
     "skip_months",
     "n_buckets",
@@ -101,7 +102,64 @@ _TRIALS_LOG_COLUMNS = [
 
 # The columns that define a SIGNAL configuration. cost_bps is deliberately
 # absent: two runs differing only in cost assumption are the same signal trial.
-_SIGNAL_KEY = ["lookback_months", "skip_months", "n_buckets", "start_date", "end_date"]
+#
+# ``universe`` IS part of the key. Without it, running the same 12-1/tercile
+# signal over the same dates on a DIFFERENT set of tickers produced a byte-
+# identical key, so the second run logged is_signal_trial=False and vanished
+# from the Phase 5 DSR trial count — a silent undercount of exactly the
+# comparison ROADMAP.md parks as the next robustness check ("the 11-ETF modern
+# universe ... as a robustness check against the original-9 result").
+_SIGNAL_KEY = [
+    "universe",
+    "lookback_months",
+    "skip_months",
+    "n_buckets",
+    "start_date",
+    "end_date",
+]
+
+# Rows written before ``universe`` existed all came from the only universe this
+# repo has ever run; backfilling them with it keeps them comparable instead of
+# making every historical row look like a brand-new signal trial (which would
+# silently inflate the DSR trial count on the next run).
+_LEGACY_UNIVERSE = "XLB,XLE,XLF,XLI,XLK,XLP,XLU,XLV,XLY"
+
+
+def universe_key(tickers) -> str:
+    """Order-independent fingerprint of the traded universe for the trials log."""
+    return ",".join(sorted(tickers))
+
+
+def _require_complete_prices(close: pd.DataFrame, open_: pd.DataFrame) -> None:
+    """Refuse to backtest a panel with holes in the two fields the engine reads.
+
+    The Phase 1 quality gate (``data.data_quality_report``) lives in
+    ``notebooks/01_data.ipynb`` and was never enforced at the engine boundary,
+    so a panel that FAILS the project's own gate still ran here to completion
+    and produced plausible-looking numbers. The realistic way that happens is
+    not a corrupt file but a truncated pull: ``data.fetch_prices`` caches
+    whatever the first successful response contained, and a short response
+    (rate limit, reset mid-transfer) is cached as though complete — observed
+    live, with XLY 2 days short of the other eight, one of them a month-end
+    ranking date.
+
+    A hole is never silently survivable here: a missing entry/exit OPEN would
+    make one holding period's return NaN, and a missing month-end CLOSE would
+    void that month's ranking. Both are data errors, so this raises and names
+    the offenders rather than letting the run continue.
+    """
+    for field, block in (("Close", close), ("Open", open_)):
+        holes = block.isna().sum()
+        bad = holes[holes > 0]
+        if not bad.empty:
+            first = block.index[block.isna().any(axis=1).to_numpy()][0].date()
+            raise ValueError(
+                f"panel has missing {field} values and cannot be backtested: "
+                f"{bad.to_dict()} (first offending date {first}). This usually "
+                "means a truncated cached pull — re-fetch with "
+                "data.fetch_prices(force_refresh=True) and re-run "
+                "data.data_quality_report before backtesting."
+            )
 
 
 def drift_weights(weights: pd.Series, asset_returns: pd.Series) -> pd.Series:
@@ -176,6 +234,7 @@ def run_backtest(
 
     close = panel["Close"]
     open_ = panel["Open"]
+    _require_complete_prices(close, open_)
     tickers = list(close.columns)
     bucket_size = len(tickers) // n_buckets
 
@@ -233,6 +292,7 @@ def run_backtest(
 
     sharpe_net_rf0 = metrics.annualized_sharpe(monthly["net_return"])
     config = {
+        "universe": universe_key(tickers),
         "lookback_months": lookback,
         "skip_months": skip,
         "n_buckets": n_buckets,
@@ -259,6 +319,8 @@ def _append_trials_log(path: Path, config: dict, sharpe_net_rf0: float) -> None:
     """Append one row per run; the engine (not the caller) sets is_signal_trial."""
     if path.exists():
         log = pd.read_csv(path, dtype={"start_date": str, "end_date": str})
+        if "universe" not in log.columns:
+            log["universe"] = _LEGACY_UNIVERSE  # one-time migration, see above
     else:
         log = pd.DataFrame(columns=_TRIALS_LOG_COLUMNS)
 

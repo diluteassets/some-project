@@ -92,6 +92,40 @@ def test_month_end_close_uses_last_trading_day():
     assert monthly.loc["2015-01-31", "AAA"] == pytest.approx(jan_30_value)
 
 
+def test_month_end_close_does_not_backfill_a_missing_month_end():
+    """A hole ON the month-end date must survive as NaN, not be filled.
+
+    Regression test: `close.resample("ME").last()` skips NaN, so a ticker
+    missing its final trading day of the month was silently ranked on the
+    PREVIOUS day's close while the rest of the cross-section used the true
+    month-end — a stale-price rank at a rebalance date, raised nowhere. It
+    also made `assign_buckets`' partial-cross-section guard unreachable for
+    this class of hole, since the hole never reached the scores.
+    """
+    idx = pd.bdate_range("2015-01-05", "2015-02-27")
+    close = pd.DataFrame({"AAA": np.arange(len(idx), dtype=float) + 1.0, "BBB": 100.0}, index=idx)
+    close.loc["2015-01-30", "AAA"] = np.nan  # last trading day of January
+    monthly = signal.month_end_close(close)
+    assert np.isnan(monthly.loc["2015-01-31", "AAA"])
+    assert monthly.loc["2015-01-31", "BBB"] == pytest.approx(100.0)  # peers unaffected
+    # ...and the NaN must propagate all the way to a voided bucket row.
+    assert signal.assign_buckets(monthly, n_buckets=2).loc["2015-01-31"].isna().all()
+
+
+def test_month_end_close_keeps_one_row_per_calendar_month():
+    """`shift(k)` in momentum_score must mean k CALENDAR months, so every month
+    between the first and last panel date gets a row even if data were absent
+    for a whole month (which would otherwise silently shorten the lookback)."""
+    idx = pd.bdate_range("2015-01-05", "2015-04-30")
+    idx = idx[(idx.month != 3)]  # delete all of March
+    close = pd.DataFrame({"AAA": np.arange(len(idx), dtype=float) + 1.0}, index=idx)
+    monthly = signal.month_end_close(close)
+    assert [str(d.date()) for d in monthly.index] == [
+        "2015-01-31", "2015-02-28", "2015-03-31", "2015-04-30",
+    ]  # fmt: skip
+    assert np.isnan(monthly.loc["2015-03-31", "AAA"])
+
+
 # ---------------------------------------------------------------------------
 # Tercile bucket assignment (9-asset universe -> exactly 3/3/3)
 # ---------------------------------------------------------------------------

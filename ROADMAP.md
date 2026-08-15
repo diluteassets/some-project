@@ -712,6 +712,113 @@ reusing the same `data/raw/` cache, not an independently fresh pull.)*
 > `black --check .` clean, and the full README results section re-reproduced
 > unchanged after the fixes.
 
+> **Post-review addendum #4 — algorithm audit (2026-08-15):** a fourth pass,
+> scoped to "verify every algorithm" rather than the prose. Driven by executing
+> the pipeline against a **fresh, independent data pull** (not the committed
+> cache) and by adversarial probes on the real panel. Four genuine code defects
+> were found and fixed, plus three documentation errors. **No fix changed any
+> in-sample statistic**; the out-of-sample numbers moved in the 4th decimal for
+> a reason unrelated to the fixes (see "Reported-number changes" below).
+>
+> **Verified sound (re-confirmed, no change needed).** Truncating the panel at
+> 2015-12-31 reproduces all 191 prior months' gross/net/turnover/cost
+> bit-for-bit; scaling every price after 2015-12-31 by 3× leaves all 191
+> earlier months byte-identical; no entry open equals the close it was ranked
+> on, nor the ranking month's month-end close (0/318 on both); weights sum to
+> 1, hold exactly 3 names, are never negative; turnover stays in [0, 2]; cost
+> is never negative, net never exceeds gross; holding months are strictly
+> consecutive and every entry is the first trading day of its holding month.
+> The 12-1 construction matches the Ken French (2,12) convention exactly
+> (score for holding month *t* spans *t-12*..*t-2*), the Bailey–López de Prado
+> DSR and expected-max-Sharpe formulas match the paper, the circular block
+> bootstrap and its paired variant are correctly specified, and the Lo (2002)
+> standard error is correctly annualized.
+>
+> **Bugs fixed:**
+> 1. `signal.month_end_close` used `close.resample("ME").last()`, which SKIPS
+>    NaN. A ticker missing its month-end close was therefore silently ranked on
+>    an *earlier* day's price while the other eight used the true month-end —
+>    a stale-price rank at a rebalance date, raised nowhere. It also made
+>    `assign_buckets`' documented "partial cross-section is a data error" guard
+>    structurally unreachable for this class of hole, because the hole was
+>    erased before any score was computed. **Not hypothetical:** the fresh pull
+>    that started this audit left XLY two days short of the other eight, one of
+>    them 2026-07-31 — a month-end ranking date — and the entire pipeline ran to
+>    completion on it without complaint. Now selects each month's last available
+>    panel row (NaN and all) and reindexes onto the complete calendar-month grid,
+>    so `shift(k)` still means k calendar months; verified byte-identical to the
+>    old implementation on a clean panel.
+> 2. `backtest.run_backtest` had no data-integrity precondition. The Phase 1
+>    quality gate lives only in `01_data.ipynb`, so a panel that FAILS the
+>    project's own gate still backtested to completion and produced
+>    plausible-looking numbers. Root cause of the XLY hole above was not a bad
+>    Yahoo response but `fetch_prices` caching a *truncated* one: a short
+>    response is cached as though complete, and a re-fetch returned all 6,953
+>    rows. Added `_require_complete_prices`, which refuses a window with missing
+>    Open/Close and names the offending tickers, dates, and the fix. The gate is
+>    now also asserted at the top of `04_results.ipynb`.
+> 3. The trials-log signal key omitted the universe, so the same 12-1/tercile
+>    signal over the same dates on a DIFFERENT ticker set produced a
+>    byte-identical key — the second run logged `is_signal_trial=False` and
+>    vanished from the DSR trial count. Demonstrated live: a 7-ticker and a
+>    9-ticker in-sample run (Sharpe 0.3778 vs 0.4612) collided on one key. This
+>    would silently undercount exactly the comparison this file parks below as
+>    the next robustness check (the 11-ETF universe against the original 9).
+>    `universe` is now a logged column and part of `_SIGNAL_KEY`, with a
+>    documented backfill for rows predating the column — without the backfill,
+>    adding the column would itself have inflated `N_TRIALS` from 1 to 2 and
+>    moved a published statistic. `research/trials_log.csv` was migrated in
+>    place; a test pins the repo's own log at `N_TRIALS == 1`.
+> 4. `04_results.ipynb` Step 1 printed "Latest pre-Phase-4 end date" from
+>    `log["end_date"].max()` — the whole log, including the full-history
+>    confirmatory row — so it printed `2026-06-30` directly beneath the
+>    assertion that every pre-Phase-4 row ends on or before 2017-12-31. The one
+>    cell whose job is to demonstrate the OOS window was untouched appeared to
+>    refute itself. Now scoped to `pre_phase4`; prints `2017-12-29`.
+>
+> **Documentation errors fixed:**
+> 5. `LAST_COMPLETE_MONTH_END` was HARDCODED to `"2026-06-30"` in
+>    `04_results.ipynb`, which flatly contradicted the README's claim that "a
+>    future re-run with more elapsed calendar time will have a longer, more
+>    powerful out-of-sample window without touching a single frozen parameter" —
+>    a re-run would silently discard every new month. Replaced with a derived
+>    `available_through` (end of the month before the panel's final, necessarily
+>    partial month) plus an explicitly pinned `REPORTED_VINTAGE`, so re-running
+>    reproduces the *published* tables while the notebook prints how many extra
+>    complete months the current pull holds and how to use them.
+> 6. `04_results.ipynb` still said "the in-sample edge survives 20 bps" — the
+>    exact wording addendum #2 corrected in the README and this file's Phase 3
+>    note, because it contradicts the project's own zero-alpha verdict. The
+>    notebook copy was missed by that pass; corrected now.
+> 7. The paired bootstrap's draw share was labelled "P(momentum > buy&hold)" in
+>    the notebook and README. It is the fraction of bootstrap draws in which the
+>    resampled Sharpe difference was positive — a property of the resampling
+>    distribution of the estimator, not a probability about the truth. Relabelled
+>    everywhere, with the distinction stated in `PairedBootstrapDiffResult`.
+>
+> **Newly disclosed (not a bug — a definitional property).** Strategy months run
+> open-to-open while the Ken French factors and RF are calendar-month
+> close-to-close, so each pairing in the regression and the excess-return Sharpe
+> is offset by one overnight gap at each end. Checked rather than assumed: the
+> in-sample correlation with Mkt-RF is 0.835 unshifted versus 0.039 / 0.108 at
+> ∓1 month, so the alignment is on the correct month and the residual offset is
+> sub-monthly. Recorded in the README's Limitations.
+>
+> **Reported-number changes.** Every in-sample statistic reproduced EXACTLY at 4
+> decimals (Sharpe 0.3548, MDD -0.4111, win 0.6296, R² 0.7893, DSR 0.927831,
+> cost grid 0.480/0.461/0.423/0.308). Four out-of-sample/regression numbers
+> moved in the 4th decimal on the fresh pull — OOS Sharpe 0.7452→0.7454,
+> buy-and-hold OOS 0.6473→0.6474, alpha t -1.4643→-1.4644, bootstrap CI
+> [0.1587, 1.3992]→[0.1588, 1.3994] — on the *same* 2026-06-30 vintage. This is
+> the Yahoo adjusted-price restatement already disclosed in addendum #2, but it
+> falsifies that addendum's claim that the drift "does not change any reported
+> (4-decimal) statistic". The README now carries the re-verified values and a
+> corrected precision claim. **No conclusion moves.**
+>
+> All fixes verified: 101/101 tests pass (91 prior + 10 new), `ruff check .` and
+> `black --check .` clean, and `04_results.ipynb` re-executed top to bottom
+> against the fresh pull with zero cell errors.
+
 ---
 
 ## Future extensions (explicitly out of scope for v1 — don't build these yet)

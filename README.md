@@ -62,9 +62,14 @@ zero-cost metric appears anywhere in this project.
 | | n months | Sharpe (net, excess RF) | CAGR (net) | Max drawdown (net) | Win rate |
 |---|---|---|---|---|---|
 | Momentum, in-sample | 216 | 0.3548 | 5.91% | -41.11% | 62.96% |
-| Momentum, out-of-sample | 102 | 0.7452 | 14.09% | -18.96% | 66.67% |
+| Momentum, out-of-sample | 102 | 0.7454 | 14.09% | -18.96% | 66.67% |
 | Buy & hold, in-sample | 216 | 0.4192 | 6.69% | -48.24% | 65.28% |
-| Buy & hold, out-of-sample | 102 | 0.6473 | 12.45% | -25.09% | 65.69% |
+| Buy & hold, out-of-sample | 102 | 0.6474 | 12.45% | -25.09% | 65.69% |
+
+*Data vintage: pulled 2026-08-15, panel trimmed to the reported vintage
+2026-06-30 (`REPORTED_VINTAGE` in `04_results.ipynb`). See
+[Reproducibility](#reproducibility) for which of these numbers are stable
+across pulls and which drift in the 4th decimal.*
 
 Sharpe ratios use the Ken French monthly RF series as the excess-return
 baseline — the same series used in the Phase 5 factor regression, per this
@@ -108,17 +113,17 @@ shares 10 of 11 lookback months month-to-month):
 | HAC lags (Newey-West) | 4 |
 | alpha (monthly) | -0.001967 |
 | alpha (annualized) | -2.34% |
-| alpha t-stat | -1.4643 |
+| alpha t-stat | -1.4644 |
 | alpha p-value | 0.1431 |
 | R² | 0.7893 |
 
 | Factor | beta | t-stat |
 |---|---|---|
-| Mkt-RF | 1.0315 | 26.252 |
+| Mkt-RF | 1.0315 | 26.253 |
 | SMB | -0.0608 | -1.055 |
-| HML | 0.0574 | 0.637 |
-| RMW | 0.2319 | 3.092 |
-| CMA | 0.1632 | 1.145 |
+| HML | 0.0573 | 0.637 |
+| RMW | 0.2319 | 3.093 |
+| CMA | 0.1633 | 1.146 |
 | UMD | 0.1953 | 4.293 |
 
 Alpha is *negative* in point estimate and far from significant (p = 0.14) —
@@ -166,10 +171,10 @@ basis for it), 1,000 draws, fixed seed (`metrics.BOOTSTRAP_SEED = 19930331`):
 
 | Quantity | Value |
 |---|---|
-| Point estimate (annualized Sharpe) | 0.7452 |
-| **95% CI** | **[0.1587, 1.3992]** |
+| Point estimate (annualized Sharpe) | 0.7454 |
+| **95% CI** | **[0.1588, 1.3994]** |
 
-The buy-and-hold out-of-sample Sharpe (0.6473) sits comfortably inside this
+The buy-and-hold out-of-sample Sharpe (0.6474) sits comfortably inside this
 interval — confirming, via a method that respects the return series' actual
 autocorrelation rather than assuming none, that **the out-of-sample window
 cannot statistically distinguish the strategy from simply holding the
@@ -188,7 +193,7 @@ rate on the same raw net returns the headline table above reports:
 | In-sample | Sharpe (excess RF) | 0.3548 | 0.3548 |
 | In-sample | Max drawdown (net) | -0.4111 | -0.4111 |
 | In-sample | Win rate (net) | 0.6296 | 0.6296 |
-| Out-of-sample | Sharpe (excess RF) | 0.7452 | 0.7452 |
+| Out-of-sample | Sharpe (excess RF) | 0.7454 | 0.7454 |
 | Out-of-sample | Max drawdown (net) | -0.1896 | -0.1896 |
 | Out-of-sample | Win rate (net) | 0.6667 | 0.6667 |
 
@@ -212,10 +217,18 @@ on correlated samples. `metrics.paired_block_bootstrap_sharpe_diff` resamples
 both series together, using identical block start positions on every draw, so
 each draw's Sharpe difference preserves their real co-movement:
 
-| Window | Point estimate (momentum − buy&hold) | 95% CI | P(momentum > buy&hold) |
+| Window | Point estimate (momentum − buy&hold) | 95% CI | Share of paired draws favoring momentum |
 |---|---|---|---|
 | In-sample | -0.0645 | [-0.2789, 0.1376] | 0.294 |
 | Out-of-sample | 0.0980 | [-0.1821, 0.3607] | 0.739 |
+
+That last column is the fraction of **bootstrap draws** in which the resampled
+Sharpe difference came out positive — a descriptive property of the resampling
+distribution of the estimator, *not* P(momentum's true Sharpe > buy-and-hold's).
+The confidence interval is what carries the inferential claim; an earlier
+version of this table labelled the column "P(momentum > buy&hold)", which reads
+as a probability about the truth and overstates what a bootstrap draw share can
+say.
 
 The paired OOS interval is roughly half the width the marginal comparison in
 check 3 implied, and leans toward the strategy (74% of draws favor momentum) —
@@ -268,6 +281,18 @@ and no other reported in-sample statistic to 4 decimal places. It is disclosed
 here rather than silently absorbed, because "in-sample" should mean what it
 says.
 
+A third, purely definitional one: strategy months run **open-to-open** (first
+open of month *M* to first open of *M+1*), while the Ken French factors and the
+RF series are **calendar-month, close-to-close**. The two windows differ by one
+overnight gap at each end, so the factor regression and the excess-return
+Sharpe pair each strategy month against a factor month offset by roughly a day.
+This is inherent to executing at the open rather than the close, not a fixable
+bug — and it was checked rather than assumed: the strategy's in-sample
+correlation with Mkt-RF is 0.835 unshifted against 0.039 and 0.108 at ∓1 month,
+so the series are aligned on the correct month and the residual offset is
+sub-monthly. The effect is real but small, and the regression's conclusion
+(zero alpha) does not turn on it.
+
 **Survivorship bias.** Effectively clean at the instrument level: the universe
 is defined as the nine sector SPDRs that existed at end-1998, all still trade
 today, and membership was never adjusted based on subsequent performance. Two
@@ -305,7 +330,7 @@ mode is the edge being crowded away, not an execution limit.
 the binding constraint on how confidently anything above can be claimed. The
 IID approximation (Lo 2002) alone puts the out-of-sample Sharpe's 95% CI at
 roughly [0.07, 1.43] — spanning more than a full Sharpe unit — and the
-autocorrelation-respecting block bootstrap gives [0.1587, 1.3992], which
+autocorrelation-respecting block bootstrap gives [0.1588, 1.3994], which
 comfortably contains the buy-and-hold benchmark. Pairing the resample against
 buy-and-hold directly (statistics section, check 5) roughly halves that width
 by exploiting the ~0.9 correlation between the two series, but the tighter
@@ -337,11 +362,18 @@ frozen parameter.
   history from yfinance and Ken French's data library, caching raw pulls to
   `data/raw/` (gitignored). A fresh clone re-pulls from Yahoo/Dartmouth on the
   first notebook run; because `period="max"` always fetches through "today,"
-  the out-of-sample window (and its statistics that depend on the live
-  window length, like the OOS Sharpe and its confidence interval) will
-  naturally extend with more calendar time on a fresh pull — the frozen
-  in-sample split date does not move, and every in-sample statistic reproduces
-  to the precision reported (4 decimal places) from a fresh pull.
+  more calendar time means more out-of-sample data. The frozen in-sample split
+  date does not move, and every **in-sample** statistic above reproduces
+  exactly to the 4 decimal places reported, from an independently fresh pull.
+- **Data vintage, and which numbers move.** `04_results.ipynb` derives the last
+  complete calendar month in the pull (`available_through`) but reports against
+  a pinned `REPORTED_VINTAGE = 2026-06-30`, so re-running reproduces the tables
+  above rather than silently swapping in a longer out-of-sample window under
+  the same headings; the notebook prints both dates and tells you how many
+  extra complete months the current pull holds. Set `REPORTED_VINTAGE =
+  available_through` to use them — every OOS statistic will then differ from
+  the committed tables, by design, and that is the intended way to extend this
+  work as calendar time accumulates.
 - **Known non-bit-reproducibility source (disclosed, not fixed):**
   `research/trials_log.csv` shows the identical frozen in-sample configuration
   (12-1, terciles, 5 bps, 1998-12-22 .. 2017-12-29) logging `sharpe_net_rf0 =
@@ -351,10 +383,17 @@ frozen parameter.
   prices whenever a covered ticker posts a new dividend (the adjustment factor
   applied to every prior close changes), so even a fixed historical window's
   adjusted-price series is not perfectly stable across two pulls taken weeks
-  apart. The drift is in the 6th significant digit and does not change any
-  reported (4-decimal) statistic in this README, but it means "reproduce" here
-  means "reproduce to reported precision," not bit-for-bit identical raw
-  prices from an independently fresh pull — only a pull from the exact same
+  apart. The drift is in the 6th significant digit of a raw price, and the
+  in-sample statistics absorb it entirely — all of them reproduce to 4
+  decimals. It is **not** invisible everywhere, though: an audit re-pull on
+  2026-08-15 moved the out-of-sample Sharpe from 0.7452 to 0.7454,
+  buy-and-hold's from 0.6473 to 0.6474, the alpha t-stat from -1.4643 to
+  -1.4644 and the bootstrap CI from [0.1587, 1.3992] to [0.1588, 1.3994] on the
+  *same* 2026-06-30 vintage. (This README previously claimed the drift "does
+  not change any reported (4-decimal) statistic"; that was too strong, and the
+  tables above now carry the re-verified values.) So "reproduce" here means
+  "reproduce to ~3 decimals on out-of-sample and regression statistics, and
+  exactly at 4 decimals in-sample" — only a pull from the exact same
   `data/raw/` cache is bit-for-bit identical.
   yfinance pulls use a TLS-impersonation fallback (`src/data.py:_download`)
   because some network paths (e.g. TLS-inspecting proxies) reset the default
@@ -371,7 +410,7 @@ frozen parameter.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
-pytest                    # 91 tests
+pytest                    # 101 tests
 ruff check .              # lint
 black --check .           # formatting
 jupyter nbconvert --to notebook --execute --inplace notebooks/01_data.ipynb

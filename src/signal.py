@@ -40,8 +40,31 @@ N_BUCKETS = 3  # terciles — sized to the 9-ETF universe, see module docstring
 def month_end_close(close: pd.DataFrame) -> pd.DataFrame:
     """Close on the LAST TRADING DAY of each month (rows labelled by calendar
     month-end; the underlying observation is the final trading day, so a month
-    ending on a weekend/holiday uses the preceding trading day's close)."""
-    return close.resample("ME").last()
+    ending on a weekend/holiday uses the preceding trading day's close).
+
+    Deliberately NOT ``close.resample("ME").last()``: that reduction skips NaN,
+    so a ticker missing its month-end close is silently ranked on an EARLIER
+    day's price while the rest of the cross-section uses the true month-end —
+    a stale-price rank at a rebalance date, with nothing raised anywhere. It
+    also makes ``assign_buckets``' "partial cross-section is a data error"
+    guard structurally unreachable for that class of hole, because the hole is
+    erased before any score is computed. (This is not hypothetical: a truncated
+    cached pull left XLY missing 2026-07-31 — a month-end ranking date — and
+    the whole pipeline ran to completion on it without complaint.)
+
+    Instead: take the row at each month's last available panel date, NaN and
+    all, then reindex onto the complete calendar-month grid so ``shift(k)`` in
+    ``momentum_score`` still means k CALENDAR months even if a month were
+    absent from the panel entirely. A missing month-end close now propagates
+    as NaN into the scores, where ``assign_buckets`` voids the whole month and
+    the engine's consecutive-holding-month check raises.
+    """
+    period = close.index.to_period("M")
+    last_day = pd.Series(close.index, index=period).groupby(level=0).max()
+    monthly = close.loc[last_day.to_numpy()]
+    monthly.index = last_day.index.to_timestamp(how="end").normalize()
+    grid = pd.period_range(period.min(), period.max(), freq="M")
+    return monthly.reindex(grid.to_timestamp(how="end").normalize())
 
 
 def momentum_score(

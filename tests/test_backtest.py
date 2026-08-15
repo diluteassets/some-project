@@ -250,6 +250,63 @@ def test_drifted_turnover_two_name_bucket(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# Data-integrity precondition: the engine refuses a holed panel
+# ---------------------------------------------------------------------------
+
+
+def test_engine_refuses_panel_with_missing_close(tmp_path):
+    """A truncated cached pull (the realistic failure) must stop the run.
+
+    Regression test: the Phase 1 quality gate lives only in 01_data.ipynb, so a
+    panel that FAILS the project's own gate previously ran here to completion
+    and produced plausible-looking numbers. Observed live — a short response
+    left XLY 2 days shy of the other eight, one of them a month-end ranking
+    date — so this is a real path, not a hypothetical one.
+    """
+    panel = make_three_ticker_panel()
+    panel.loc["2017-03-31", ("Close", "B")] = np.nan
+    with pytest.raises(ValueError, match="missing Close"):
+        run_backtest(
+            panel, lookback=2, skip=1, n_buckets=3,
+            trials_log_path=tmp_path / "log.csv",
+        )  # fmt: skip
+
+
+def test_engine_refuses_panel_with_missing_open(tmp_path):
+    # A missing OPEN is an execution price, not a ranking price -- it would make
+    # one holding period's return NaN rather than mis-rank a month, but it is
+    # just as much a data error and must be refused just as loudly.
+    panel = make_three_ticker_panel()
+    panel.loc["2017-05-01", ("Open", "A")] = np.nan
+    with pytest.raises(ValueError, match="missing Open"):
+        run_backtest(
+            panel, lookback=2, skip=1, n_buckets=3,
+            trials_log_path=tmp_path / "log.csv",
+        )  # fmt: skip
+
+
+def test_hole_outside_the_requested_window_is_not_an_error(tmp_path):
+    # The precondition applies to the SLICED window, so a hole in data the run
+    # never reads must not block an otherwise-valid backtest.
+    panel = make_three_ticker_panel()
+    panel.loc["2017-05-31", ("Close", "C")] = np.nan
+    res = run_backtest(
+        panel, lookback=2, skip=1, n_buckets=3, end="2017-04-30",
+        trials_log_path=tmp_path / "log.csv",
+    )  # fmt: skip
+    assert list(res.monthly.index.astype(str)) == ["2017-04"]
+
+
+def test_refused_holed_run_logs_nothing(tmp_path):
+    log = tmp_path / "log.csv"
+    panel = make_three_ticker_panel()
+    panel.loc["2017-03-31", ("Close", "B")] = np.nan
+    with pytest.raises(ValueError):
+        run_backtest(panel, lookback=2, skip=1, n_buckets=3, trials_log_path=log)
+    assert not log.exists()
+
+
+# ---------------------------------------------------------------------------
 # The in-sample freeze guard
 # ---------------------------------------------------------------------------
 
@@ -358,6 +415,73 @@ def test_new_signal_configuration_is_a_new_trial(tmp_path):
     )  # fmt: skip
     df = pd.read_csv(log)
     assert df["is_signal_trial"].tolist() == [True, True, True]
+
+
+def test_universe_is_part_of_the_signal_key(tmp_path):
+    """Same signal parameters + same dates + DIFFERENT tickers = a new trial.
+
+    Regression test: with `universe` absent from the key, the two runs below
+    produced a byte-identical signal key, so the second logged
+    `is_signal_trial=False` and disappeared from the Phase 5 DSR trial count —
+    silently undercounting exactly the comparison ROADMAP.md parks as the next
+    robustness check (the 11-ETF universe against the original 9).
+    """
+    log = tmp_path / "trials_log.csv"
+    full = make_three_ticker_panel()
+    run_backtest(full, lookback=2, skip=1, n_buckets=3, trials_log_path=log)
+    two_names = full.loc[:, (slice(None), ["A", "B"])]
+    run_backtest(two_names, lookback=2, skip=1, n_buckets=2, trials_log_path=log)
+
+    df = pd.read_csv(log)
+    assert df["universe"].tolist() == ["A,B,C", "A,B"]
+    assert df["is_signal_trial"].tolist() == [True, True]
+
+
+def test_universe_key_is_order_independent(tmp_path):
+    # Column order must not make the same universe look like two universes.
+    assert backtest.universe_key(["XLK", "XLB"]) == backtest.universe_key(["XLB", "XLK"])
+
+
+def test_legacy_log_without_universe_column_is_migrated_not_recounted(tmp_path, monkeypatch):
+    """An existing log predating the `universe` column must keep its trial count.
+
+    Without the backfill, `log["universe"] == config["universe"]` is False for
+    every historical row, so a re-run of the SAME frozen configuration would
+    log is_signal_trial=True and inflate the DSR trial count from 1 to 2 —
+    changing a published statistic as a side effect of adding a column.
+
+    `_LEGACY_UNIVERSE` is monkeypatched to this fixture's universe because the
+    production constant encodes a fact about THIS repo (every row written
+    before the column existed came from the nine SPDRs, the only universe
+    `data.UNIVERSE` has ever held). The real constant is covered by
+    `test_committed_trials_log_still_yields_one_signal_trial` below.
+    """
+    monkeypatch.setattr(backtest, "_LEGACY_UNIVERSE", "A,B,C")
+    log = tmp_path / "trials_log.csv"
+    run_fixture(tmp_path, cost_bps=10.0)
+    legacy = pd.read_csv(log).drop(columns=["universe"])  # simulate the old schema
+    legacy.to_csv(log, index=False)
+
+    run_fixture(tmp_path, cost_bps=10.0)  # identical configuration, re-run
+    df = pd.read_csv(log)
+    assert list(df.columns) == backtest._TRIALS_LOG_COLUMNS
+    assert df["universe"].tolist() == ["A,B,C", "A,B,C"]  # backfilled + new row
+    assert df["is_signal_trial"].tolist() == [True, False]  # NOT recounted
+
+
+def test_committed_trials_log_still_yields_one_signal_trial():
+    """The repo's own log must still resolve to N_TRIALS = 1 after the migration.
+
+    This is the exact filter 04_results.ipynb applies to compute the deflated
+    Sharpe ratio's trial count, pinned here so a schema change can never move a
+    published statistic without a test failing first.
+    """
+    from src.data import IN_SAMPLE_END
+
+    log = pd.read_csv(backtest.TRIALS_LOG_PATH, dtype={"start_date": str, "end_date": str})
+    assert "universe" in log.columns and log["universe"].notna().all()
+    qualifying = log[(log["is_signal_trial"]) & (log["end_date"] <= IN_SAMPLE_END)]
+    assert len(qualifying) == 1
 
 
 def test_negative_cost_rejected(tmp_path):

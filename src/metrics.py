@@ -427,7 +427,13 @@ class PairedBootstrapDiffResult:
     ci_low: float
     ci_high: float
     ci_level: float
-    prob_a_greater: float  # fraction of draws with Sharpe(a) > Sharpe(b)
+    # SHARE OF BOOTSTRAP DRAWS in which the resampled Sharpe difference is
+    # strictly positive — a descriptive property of the resampling distribution
+    # of the ESTIMATOR, not P(true Sharpe of a > true Sharpe of b). Read it as
+    # "this fraction of draws favored a", never as a probability that a is
+    # genuinely better; the CI is what carries the inferential claim. (Ties
+    # count as not-greater, so two identical series report 0.0, not 0.5.)
+    prob_a_greater: float
     n_draws: int
     block_length: int
     seed: int
