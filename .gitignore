@@ -4,3 +4,13 @@ __pycache__/
 .ipynb_checkpoints/
 .env
 *.egg-info/
+
+# Tool caches. Both pytest and ruff drop a self-ignoring .gitignore into their
+# own cache dir, so these were never actually committable — listed explicitly
+# anyway so the ignore set is readable here rather than inferred from a file
+# inside a directory you'd have to look into to find.
+.pytest_cache/
+.ruff_cache/
+
+# OS / editor cruft
+.DS_Store

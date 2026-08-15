@@ -1,5 +1,23 @@
 # ROADMAP — Cross-Sectional Momentum Strategy
 
+> **What this file is.** The working build log, kept as the project was built
+> rather than written up afterwards — plan first, then checkboxes, then a dated
+> note under each phase recording what was decided and what surprised us. It is
+> deliberately not tidied into a narrative: the value of a build log is that it
+> shows the wrong turns, not just the destination. If you want the finished
+> result, read [`README.md`](README.md) instead; this is the audit trail behind
+> it.
+>
+> **Status:** all six phases complete. Two items remain deliberately unchecked
+> and are marked optional in their own Definition of Done (walk-forward
+> re-validation in Phase 5, a blog-post version in Phase 6).
+>
+> **The four `Post-review addendum` blocks** at the ends of Phases 5 and 6 are
+> the records of independent audits run against the finished repo. Each lists
+> what was found, what was fixed, what was verified sound, and — where a
+> previously published claim turned out to be wrong — the correction, in place,
+> rather than a silent edit. Addendum #4 is the most recent (2026-08-15).
+
 Status: check boxes as they're completed. Add a short note under a phase if a
 judgment call was made — future sessions need to know *why*, not just *what*.
 

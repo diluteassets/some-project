@@ -13,6 +13,26 @@ successful outcome. A backtest that looks great because of a subtle bug or an
 under-powered statistical test is a failed one, even if it ships. The result
 below is reported exactly as found — see the verdict.
 
+## Bottom line
+
+**The strategy did not beat simply holding all nine sectors.** In-sample its
+risk-adjusted return was *worse* (Sharpe 0.35 vs 0.42); out-of-sample it edged
+ahead (0.75 vs 0.65), but a paired bootstrap puts the difference at
+[-0.18, 0.36] — indistinguishable at this sample size. A Carhart six-factor
+regression puts alpha at **-2.3%/year with t = -1.46**: no skill beyond market
+beta (1.03) and a momentum tilt you can already buy off the shelf.
+
+So the interesting part of this repo is not the strategy — it's the apparatus
+built to reach that verdict without self-deception: an out-of-sample window the
+engine *physically refused to read* until parameters were frozen, an
+engine-written trial log feeding a deflated Sharpe ratio, hand-computed unit
+tests on every non-trivial calculation, and four adversarial audits whose
+findings are recorded here rather than quietly fixed.
+
+**Jump to:** [Method](#method) · [Results](#results) ·
+[Statistical rigor](#statistical-rigor) · [Limitations](#limitations) ·
+[Reproducibility](#reproducibility)
+
 ## Hypothesis
 
 Cross-sectional momentum (buying past winners) is one of the most replicated
@@ -97,10 +117,12 @@ a statement about the sign of the net Sharpe, not a claim of "edge": the
 statistics section below is the one that answers whether this Sharpe reflects
 anything beyond known factor exposure, and its verdict is that it does not.
 
-### Statistical rigor (Phase 5 — the section that makes this credible)
+## Statistical rigor
 
-Point estimates alone are not sufficient. Five independent checks were run
-against the in-sample and out-of-sample results:
+This is the section that makes the rest credible, and the one most retail
+backtests skip — skipping it is exactly how "found edge" turns into "found
+noise." Point estimates alone are not sufficient, so five independent checks
+were run against the in-sample and out-of-sample results:
 
 **1. Factor regression** — in-sample monthly excess returns regressed on the
 Carhart 6-factor set (Fama-French 5 + momentum/UMD), Newey-West HAC standard
@@ -405,7 +427,14 @@ frozen parameter.
 - Every parameter configuration ever tried — including discarded ones — is
   logged to `research/trials_log.csv` by the backtest engine itself (not by
   calling code), which is what makes the deflated Sharpe ratio's trial count
-  auditable rather than asserted.
+  auditable rather than asserted. **Reading that file:** it is append-only and
+  has far more rows than trials, because every notebook re-execution logs its
+  runs again. The engine sets `is_signal_trial` itself — `True` only the first
+  time a given (universe, lookback, skip, buckets, window) combination is seen —
+  so re-runs and cost-grid variants are `False` by construction. Filtering to
+  `is_signal_trial == True` **and** `end_date <= 2017-12-31` (excluding the
+  Phase 4 confirmatory full-history run) is what yields `N_TRIALS = 1`, and a
+  unit test pins that so a schema change can never silently move it.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
@@ -434,26 +463,31 @@ not just this README's claim about it.
 ## Repo layout
 
 ```
+├── README.md              # this file — the write-up and the verdict
+├── ROADMAP.md             # the build log: plan, progress notes, and four audit records
 ├── CLAUDE.md              # project conventions and non-negotiable rules
-├── ROADMAP.md             # phase-by-phase build plan and progress notes
-├── .github/workflows/ci.yml  # pytest + ruff + black on every push/PR
+├── LICENSE                # MIT
+├── pyproject.toml         # ruff/black/pytest config + packaging (pip install -e .)
 ├── requirements.txt       # exact-pinned runtime deps
 ├── requirements-dev.txt   # exact-pinned dev-only tooling (lint/format/notebooks)
+├── .github/workflows/ci.yml  # pytest + ruff + black on every push/PR
+├── .claude/settings.json  # model pairing used while building (executor + advisor)
+├── data/raw/              # gitignored price + factor cache, re-pulled on first run
 ├── research/
 │   ├── literature_notes.md   # Phase 2: academic grounding for every design choice
-│   └── trials_log.csv        # every configuration tried, feeds the DSR check
+│   └── trials_log.csv        # every run the engine ever made; feeds the DSR check
 ├── src/
-│   ├── data.py            # fetch + cache; enforces auto_adjust=True
+│   ├── data.py            # fetch + cache + quality gate; enforces auto_adjust=True
 │   ├── signal.py          # 12-1 momentum score + tercile ranking
 │   ├── backtest.py        # rebalance loop + costs + built-in trials_log append
 │   └── metrics.py         # Sharpe, drawdown, factor regression, DSR, block bootstrap
-├── notebooks/
-│   ├── 01_data.ipynb
-│   ├── 02_signal.ipynb
-│   ├── 03_backtest.ipynb
-│   └── 04_results.ipynb
-└── tests/                 # hand-computed expected values for every non-trivial calc
+├── notebooks/             # 01_data → 02_signal → 03_backtest → 04_results
+└── tests/                 # 101 tests; hand-computed expectations, no network
 ```
+
+Read in this order: **README** (the result) → `notebooks/04_results.ipynb` (the
+statistics, executed with outputs) → `src/backtest.py` (the engine and its
+timing/cost conventions) → **ROADMAP** (how it was built and audited).
 
 ## Stack
 
